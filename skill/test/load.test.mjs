@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { guardTarget, fillPath, buildK6Script, readToken, planLoad, summarise } from '../bin/load.mjs';
+import { guardTarget, fillPath, buildK6Script, readToken, planLoad, summarise, rewriteLocalUrlForDocker, dockerK6Args } from '../bin/load.mjs';
 
 const cfg = { load: {
   local: { baseUrl: 'http://127.0.0.1:8000/api', maxVus: 20, maxDuration: '60s' },
@@ -177,4 +177,26 @@ test('an endpoint that got no requests has no numbers, not zeros', () => {
   } };
   const [e] = summarise(data, [{ method: 'GET', path: '/a' }]);
   assert.deepEqual([e.p50, e.p95, e.p99, e.errRate, e.rps, e.requests], [null, null, null, null, null, 0]);
+});
+
+test('rewriteLocalUrlForDocker rewrites 127.0.0.1 and localhost on macOS/Windows only', () => {
+  assert.equal(rewriteLocalUrlForDocker('http://127.0.0.1:8000/api', 'linux'), 'http://127.0.0.1:8000/api');
+  assert.equal(rewriteLocalUrlForDocker('http://127.0.0.1:8000/api', 'darwin'), 'http://host.docker.internal:8000/api');
+  assert.equal(rewriteLocalUrlForDocker('http://localhost:8000/api', 'win32'), 'http://host.docker.internal:8000/api');
+  assert.equal(rewriteLocalUrlForDocker('https://api-stage.example.com/api', 'win32'), 'https://api-stage.example.com/api');
+});
+
+test('dockerK6Args configures host network on Linux and omits uid/gid when unavailable', () => {
+  const linuxArgs = dockerK6Args({ dir: '/x/load', target: 'local', platform: 'linux', uid: 1000, gid: 1000 });
+  assert.ok(linuxArgs.includes('--network') && linuxArgs.includes('host'));
+  assert.ok(linuxArgs.includes('--user') && linuxArgs.includes('1000:1000'));
+
+  const winArgs = dockerK6Args({ dir: 'C:\\x\\load', target: 'local', platform: 'win32', uid: undefined, gid: undefined });
+  assert.equal(winArgs.includes('--network'), false);
+  assert.equal(winArgs.includes('--user'), false);
+  assert.ok(winArgs.includes('C:\\x\\load:/s'));
+
+  const macArgs = dockerK6Args({ dir: '/x/load', target: 'local', platform: 'darwin', uid: 501, gid: 20 });
+  assert.equal(macArgs.includes('--network'), false);
+  assert.ok(macArgs.includes('--user') && macArgs.includes('501:20'));
 });

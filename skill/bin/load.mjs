@@ -125,6 +125,35 @@ export function summarise(data, endpoints) {
 }
 
 /**
+ * Rewrite localhost/127.0.0.1 URLs to host.docker.internal on macOS/Windows Docker Desktop.
+ * @param {string} baseUrl
+ * @param {string} [platform]
+ * @returns {string}
+ */
+export function rewriteLocalUrlForDocker(baseUrl, platform = process.platform) {
+  if (platform === 'linux') return baseUrl;
+  const u = new URL(baseUrl);
+  if (u.hostname === '127.0.0.1' || u.hostname === 'localhost') u.hostname = 'host.docker.internal';
+  return u.toString().replace(/\/$/, baseUrl.endsWith('/') ? '/' : '');
+}
+
+/**
+ * Build cross-platform `docker` argv for grafana/k6.
+ * @param {{dir:string, target?:string, platform?:string, uid?:number, gid?:number}} opts
+ * @returns {string[]}
+ */
+export function dockerK6Args(opts) {
+  const { dir, platform = process.platform } = opts;
+  const uid = 'uid' in opts ? opts.uid : process.getuid?.();
+  const gid = 'gid' in opts ? opts.gid : process.getgid?.();
+  const args = ['run', '--rm'];
+  if (platform === 'linux') args.push('--network', 'host');
+  if (typeof uid === 'number' && typeof gid === 'number') args.push('--user', `${uid}:${gid}`);
+  args.push('-e', 'QA_TOKEN', '-v', `${dir}:/s`, 'grafana/k6', 'run', '--quiet', '/s/script.js');
+  return args;
+}
+
+/**
  * Plan and (unless planOnly) run the load test, writing <runDir>/load.json.
  * @param {string} runDir
  * Stage is shared: it needs yes=true (the user's explicit yes, passed as --yes) and never gets write endpoints.
@@ -153,10 +182,10 @@ export async function runLoad(runDir, { planOnly = false, yes = false } = {}) {
   mkdirSync(dir, { recursive: true });
   // A summary left by an earlier run must never be read as this run's result.
   rmSync(join(dir, 'summary.json'), { force: true });
-  writeFileSync(join(dir, 'script.js'), buildK6Script(eps, limits.baseUrl, limits.maxVus, limits.maxDuration));
-  // Run as the current user so k6 can write summary.json into the bind-mounted folder; pass QA_TOKEN via env only.
-  const r = await runCmd(['docker', 'run', '--rm', '--network', 'host', '--user', `${process.getuid()}:${process.getgid()}`,
-    '-e', 'QA_TOKEN', '-v', `${dir}:/s`, 'grafana/k6', 'run', '--quiet', '/s/script.js'], { timeoutMs: 15 * 60000, env: { QA_TOKEN: token } });
+  const k6Url = base.target === 'local' ? rewriteLocalUrlForDocker(limits.baseUrl) : limits.baseUrl;
+  writeFileSync(join(dir, 'script.js'), buildK6Script(eps, k6Url, limits.maxVus, limits.maxDuration));
+  // Pass QA_TOKEN via env only; --user and --network host are added where supported (Linux).
+  const r = await runCmd(['docker', ...dockerK6Args({ dir, target: base.target })], { timeoutMs: 15 * 60000, env: { QA_TOKEN: token } });
   writeFileSync(join(dir, 'k6.out'), r.stdout + r.stderr);
   const summary = readJson(join(dir, 'summary.json'), null);
   if (!summary) return write({ status: 'error', reason: r.spawnError ?? (r.timedOut ? 'k6 timed out' : `k6 failed: ${(r.stderr || r.stdout).trim().split('\n').at(-1)}`) });

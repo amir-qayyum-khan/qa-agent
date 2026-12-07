@@ -1,7 +1,7 @@
 // Step 4d (only with --mutation): sampled mutation testing. Flip one operator on a covered line, rerun the
 // feature's unit tests, and see whether they notice. Runs in a copy of each repo; the real repo is never touched.
 // Usage: node mutation.mjs <runDir>   writes mutation.json
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { loadConfig, runCmd, readJson, writeJson, isMain } from '../lib/util.mjs';
@@ -57,21 +57,41 @@ export function pickMutants(files, max) {
 }
 
 /**
- * Copy a repo as the working tree has it: committed files, then modified and untracked (non-ignored) ones.
- * Gitignored things the app needs (node_modules, .env) are symlinked from the config's `link` list.
+ * Copy a repo's tracked and non-ignored untracked files using git + Node (zero bash/tar).
+ * Gitignored things the app needs (node_modules, .env) are linked from the config's `link` list.
+ * @param {string} repoPath
+ * @param {string} dest
+ * @param {string[]} [links]
+ * @param {{platform?:string}} [opts]
  * @returns {Promise<string|null>} error text, or null when the copy is ready
  */
-async function copyRepo(repoPath, dest, links = []) {
+export async function copyRepo(repoPath, dest, links = [], { platform = process.platform } = {}) {
   mkdirSync(dest, { recursive: true });
-  const a = await runCmd(['bash', '-c', 'git -C "$1" archive HEAD | tar -x -C "$2"', '_', repoPath, dest], { timeoutMs: 300000 });
-  // tar's last line is a generic summary; the first line says what went wrong.
-  if (a.code !== 0) return `copy failed: ${a.stderr.trim().split('\n')[0]}`;
-  const changed = await runCmd(['git', '-C', repoPath, 'ls-files', '-m', '-o', '--exclude-standard', '-z'], { timeoutMs: 60000 });
-  for (const f of changed.stdout.split('\0').filter(Boolean)) {
-    if (existsSync(join(repoPath, f))) { mkdirSync(dirname(join(dest, f)), { recursive: true }); cpSync(join(repoPath, f), join(dest, f)); }
-    else rmSync(join(dest, f), { force: true });
+  const list = await runCmd(['git', '-C', repoPath, 'ls-files', '-c', '-o', '--exclude-standard', '-z'], { timeoutMs: 60000 });
+  if (list.code !== 0) return `copy failed: ${(list.stderr || list.stdout).trim().split('\n')[0] || list.spawnError || 'git ls-files failed'}`;
+  for (const f of list.stdout.split('\0').filter(Boolean)) {
+    const src = join(repoPath, f);
+    if (!existsSync(src)) continue;
+    const dst = join(dest, f);
+    mkdirSync(dirname(dst), { recursive: true });
+    cpSync(src, dst, { verbatimSymlinks: true });
   }
-  for (const l of links) if (existsSync(join(repoPath, l)) && !existsSync(join(dest, l))) symlinkSync(join(repoPath, l), join(dest, l));
+  for (const l of links) {
+    const src = join(repoPath, l);
+    const dst = join(dest, l);
+    if (!existsSync(src) || existsSync(dst)) continue;
+    if (platform === 'win32') {
+      const isDir = lstatSync(src).isDirectory();
+      try {
+        symlinkSync(src, dst, isDir ? 'junction' : 'file');
+      } catch (err) {
+        if (err.code !== 'EPERM' && err.code !== 'EACCES') throw err;
+        cpSync(src, dst, { recursive: isDir });
+      }
+    } else {
+      symlinkSync(src, dst);
+    }
+  }
   return null;
 }
 
@@ -128,9 +148,10 @@ export async function runMutation(runDir, cfg, map) {
       for (const mu of mutants.filter((x) => x.repo === repo)) {
         const file = join(copy, mu.path);
         const original = readFileSync(file, 'utf8');
-        const lines = original.split('\n');
+        const eol = original.includes('\r\n') ? '\r\n' : '\n';
+        const lines = original.split(/\r?\n/);
         lines[mu.line - 1] = mu.mutant;
-        writeFileSync(file, lines.join('\n'));
+        writeFileSync(file, lines.join(eol));
         const r = await runTests(m, map.unitTests[repo], copy);
         writeFileSync(file, original);
         if (r.outcome === 'fail') killed++;
