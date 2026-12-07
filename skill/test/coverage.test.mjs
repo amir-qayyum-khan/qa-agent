@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { parseLcov, featureCoverage, runCoverage } from '../bin/coverage.mjs';
+import { parseLcov, featureCoverage, fileHits, runCoverage } from '../bin/coverage.mjs';
 
 const lcov = (file, da) => `TN:\nSF:${file}\n${da.map(([l, h]) => `DA:${l},${h}`).join('\n')}\nend_of_record\n`;
 
@@ -29,6 +29,13 @@ test('featureCoverage keeps code files only and normalises paths', () => {
     ['src/a.ts', 4, 3, 75, true], ['org/views.py', 2, 1, 50, true],
   ]);
   assert.deepEqual(r.total, { lines: 6, hit: 4, pct: 67 });
+});
+
+test('fileHits matches Windows lcov paths against POSIX map paths', () => {
+  const data = parseLcov([lcov('C:\\Repo\\src\\a.ts', [[1, 1], [2, 0]])]);
+  const hits = fileHits(data, 'src/a.ts', 'C:\\repo', 'win32');
+  assert.equal(hits?.get(1), 1);
+  assert.equal(hits?.get(2), 0);
 });
 
 test('a file no test loads shows as 0% and not loaded', () => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { writeReport, loadRun, verdict, renderPage } from '../bin/report.mjs';
 
 const PAGES = ['index', 'cases', 'tests', 'quality', 'performance', 'issues', 'manual'];
@@ -135,6 +135,15 @@ test('attachment links are always ./-relative so a file name cannot become a URL
   writeFileSync(pw, readFileSync(pw, 'utf8').replace('wt-pp/step-1.png', 'javascript:alert(1).png'));
   writeReport(dir);
   assert.match(page(dir, 'tests'), /href="\.\/pw\/artifacts\/javascript:alert\(1\)\.png"/);
+});
+
+test('external attachment paths use valid file:// URLs via pathToFileURL', () => {
+  const dir = fixtureRun('run-full');
+  const pw = join(dir, 'pw', 'results.json');
+  const ext = join(tmpdir(), 'external path', 'step 1.png');
+  writeFileSync(pw, readFileSync(pw, 'utf8').replace(join(dir, 'pw', 'artifacts', 'wt-pp', 'step-1.png'), ext));
+  writeReport(dir);
+  assert.ok(page(dir, 'tests').includes(`href="${pathToFileURL(ext).href}"`));
 });
 
 test('tests page lists coverage lowest first and flags files no test loads', () => {

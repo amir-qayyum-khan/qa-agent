@@ -2,6 +2,7 @@
 // Usage: node report.mjs <runDir>   writes index.html … manual.html and style.css into runDir
 import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { readJson, esc, isMain, QA_ROOT } from '../lib/util.mjs';
 
 const PAGES = [
@@ -215,7 +216,7 @@ function linkAttachments(tests, runDir) {
       if (a.path) {
         const abs = resolve(a.path);
         // "./" keeps a file named like "javascript:x" from turning into a URL scheme.
-        a.href = abs.startsWith(root + sep) ? `./${relative(root, abs).split(sep).join('/')}` : `file://${abs}`;
+        a.href = abs.startsWith(root + sep) ? `./${relative(root, abs).split(sep).join('/')}` : pathToFileURL(abs).href;
       } else if (a.body && a.contentType?.startsWith('image/')) {
         mkdirSync(join(runDir, 'shots'), { recursive: true });
         a.href = `./shots/${++n}.png`;

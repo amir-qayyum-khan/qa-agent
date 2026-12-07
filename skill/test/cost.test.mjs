@@ -22,9 +22,10 @@ test('entries before the run started are excluded and models are kept apart', ()
   assert.equal(r['claude-haiku-5-5'].output, 7);
 });
 
-test('slugFor turns every / and . into -', () => {
+test('slugFor turns every /, \\, :, and . into -', () => {
   assert.equal(slugFor('/work/2026/sample-app/web'), '-work-2026-sample-app-web');
   assert.equal(slugFor('/home/a/my.app'), '-home-a-my-app');
+  assert.equal(slugFor('C:\\Users\\Amir\\app.v1'), 'C--Users-Amir-app-v1');
 });
 
 function fakeHome() {

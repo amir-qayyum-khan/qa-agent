@@ -1,8 +1,8 @@
 // Step 3: run the project's configured tools (lint, security, unit tests) on the feature's files.
 // Usage: node checks.mjs <runDir>   reads map.json, writes checks.json and tools/<name>.out
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
-import { join, sep } from 'node:path';
-import { loadConfig, runCmd, readJson, writeJson, isMain, QA_ROOT } from '../lib/util.mjs';
+import { join } from 'node:path';
+import { loadConfig, runCmd, readJson, writeJson, isMain, QA_ROOT, stripRepoPrefix } from '../lib/util.mjs';
 
 const RANK = { error: 0, warning: 1, info: 2 };
 const TOP_N = 20;
@@ -112,7 +112,7 @@ async function runOne(check, args, ctx, label) {
   try {
     const res = parsers[check.parser](text, r.code);
     // Report paths relative to the repo so the report and the reviewer agree on file names.
-    for (const t of res.top) t.file = String(t.file).replace(ctx.repoPath + sep, '').replace(/^\.\//, '');
+    for (const t of res.top) t.file = stripRepoPrefix(String(t.file), ctx.repoPath);
     return { ...res, raw, ran: countTests(`${r.stdout}\n${r.stderr}`) };
   } catch (e) {
     // Prefer the tool's own "Error:" line over banners like "Oops! Something went wrong!".

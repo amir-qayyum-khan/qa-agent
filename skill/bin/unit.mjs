@@ -6,7 +6,7 @@
 // The script, not the agent, runs the tests and decides each result.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
-import { loadConfig, runCmd, readJson, writeJson, isMain } from '../lib/util.mjs';
+import { loadConfig, runCmd, readJson, writeJson, isMain, toPosix } from '../lib/util.mjs';
 import { countTests } from './checks.mjs';
 import { loadRun } from './report.mjs';
 
@@ -88,10 +88,11 @@ export function validRow(row, cfg) {
  * @returns {{main:string, tsconfig:string}} repo-relative paths
  */
 export function scaffold(repoPath, spec) {
-  const slug = basename(spec, '.qa.spec.ts');
+  const normSpec = toPosix(spec);
+  const slug = basename(normSpec, '.qa.spec.ts');
   const main = `src/test-qa-${slug}.ts`;
   const tsconfig = `tsconfig.qa-${slug}.spec.json`;
-  const importPath = `./${relative('src', spec).replace(/\.ts$/, '')}`;
+  const importPath = `./${toPosix(relative('src', normSpec)).replace(/\.ts$/, '')}`;
   writeFileSync(join(repoPath, main), `/**
  * Karma entry for a test written by /qa (uncommitted). Run:
  * node ./node_modules/@angular/cli/bin/ng.js test --main=${main} --ts-config=${tsconfig} --browsers=ChromeHeadless --watch=false --include=${main}

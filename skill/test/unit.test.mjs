@@ -112,3 +112,10 @@ test('planFill is empty when coverage did not run', () => {
   assert.deepEqual(planFill({ status: 'skipped', files: [] }, cfg), []);
   assert.deepEqual(planFill(null, cfg), []);
 });
+
+test('scaffold normalizes backslashes in spec import paths to POSIX slashes', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'qa-sc-'));
+  mkdirSync(join(repo, 'src'));
+  const { main } = scaffold(repo, 'src\\app\\x\\foo.qa.spec.ts');
+  assert.ok(readFileSync(join(repo, main), 'utf8').includes("import './app/x/foo.qa.spec';"));
+});

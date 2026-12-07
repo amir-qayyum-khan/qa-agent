@@ -11,10 +11,10 @@ const HEADROOM_STATS = 'http://127.0.0.1:8787/stats';
 /**
  * Claude Code's folder name for a project directory.
  * @param {string} cwd
- * @returns {string} cwd with every "/" and "." replaced by "-"
+ * @returns {string} cwd with every "/", "\", ":", and "." replaced by "-"
  */
 export function slugFor(cwd) {
-  return cwd.replace(/[/.]/g, '-');
+  return cwd.replace(/[/\\:.]/g, '-');
 }
 
 /**

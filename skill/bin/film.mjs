@@ -8,7 +8,12 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { loadConfig, runCmd, readJson, writeJson, isMain } from '../lib/util.mjs';
+import { loadConfig, runCmd, readJson, writeJson, isMain, buildSpawnSpec } from '../lib/util.mjs';
+
+function runSyncCross(cmd, opts = {}) {
+  const spec = buildSpawnSpec(cmd);
+  return spawnSync(spec.bin, spec.args, { shell: spec.shell, ...opts });
+}
 
 const DEFAULTS = { width: 1280, height: 720 };
 
@@ -55,7 +60,7 @@ export function freshState(state, now) {
 
 /** {width, height, duration} of a video, or null when ffprobe cannot read it. */
 function probe(path) {
-  const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', path], { encoding: 'utf8' });
+  const r = runSyncCross(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', path], { encoding: 'utf8' });
   try {
     const j = JSON.parse(r.stdout);
     const s = j.streams?.[0];
@@ -66,7 +71,7 @@ function probe(path) {
 /** Re-encode to `height` (width kept in ratio) in place. Returns the new size, or the old one if ffmpeg fails. */
 function scale(path, height, info) {
   const tmp = `${path}.scaled.mp4`;
-  const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', path, '-vf', `scale=-2:${height}`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', tmp]);
+  const r = runSyncCross(['ffmpeg', '-v', 'error', '-y', '-i', path, '-vf', `scale=-2:${height}`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', tmp]);
   if (r.status !== 0) { rmSync(tmp, { force: true }); return info; }
   renameSync(tmp, path);
   return probe(path) ?? info;
@@ -155,7 +160,7 @@ if (isMain(import.meta.url)) {
   const [a, b, ...rest] = process.argv.slice(2);
   try {
     if (a === 'caption') {
-      const r = spawnSync('agent-browser', ['--session', b, 'eval', captionJs(rest.join(' '))], { encoding: 'utf8' });
+      const r = runSyncCross(['agent-browser', '--session', b, 'eval', captionJs(rest.join(' '))], { encoding: 'utf8' });
       console.log(r.status === 0 ? 'caption ok' : `caption error: ${(r.stderr || r.stdout).trim()}`);
       process.exitCode = r.status === 0 ? 0 : 1;
     } else if (b === 'prepare') {

@@ -1,8 +1,8 @@
 // Step 4b: line coverage of the feature's own files, from the lcov files the unit test checks left in <runDir>/coverage/<repo>/.
 // Usage: node coverage.mjs <runDir>   writes coverage.json
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
-import { loadConfig, runCmd, readJson, writeJson, isMain } from '../lib/util.mjs';
+import { join, resolve } from 'node:path';
+import { loadConfig, runCmd, readJson, writeJson, isMain, stripRepoPrefix, toPosix } from '../lib/util.mjs';
 
 // Spec and test files are not what we measure; their own coverage is always ~100%.
 const TEST_FILE = /\.spec\.ts$|(^|\/)tests?\/|(^|\/)test_[^/]*\.py$/;
@@ -38,9 +38,9 @@ export function parseLcov(texts) {
  * @param {string} repoPath absolute repo path
  * @returns {Map<number,number>|undefined}
  */
-export function fileHits(data, path, repoPath) {
-  const rel = (p) => p.replace(repoPath + sep, '').replace(/^\.\//, '');
-  return [...data].find(([p]) => rel(p) === path)?.[1];
+export function fileHits(data, path, repoPath, platform = process.platform) {
+  const target = toPosix(path);
+  return [...data].find(([p]) => stripRepoPrefix(p, repoPath, platform) === target)?.[1];
 }
 
 /**
