@@ -1,0 +1,1 @@
+{"status":"done","target":"local","baseUrl":"http://127.0.0.1:8000/api","vus":20,"duration":"60s","endpoints":[{"method":"GET","path":"/organisations/101/wt","p50":120,"p95":840.5,"p99":1300,"errRate":0.01,"rps":33.2}],"skipped":[{"path":"/forecasts/1","reason":"write endpoint (use --load-writes)"}]}

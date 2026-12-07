@@ -1,0 +1,3 @@
+[{"severity":"medium","category":"quality","file":"src/wt.service.ts","line":40,"title":"<script>alert(1)</script>","why":"x","fix":"y"},
+ {"severity":"high","category":"domain-rule","file":"src/wt.service.ts","line":412,"title":"MJ overwritten when PP toggled","why":"Deletes the manual journal","fix":"Keep both, flip payment_profile_applied"},
+ {"severity":"low","category":"refactor","file":"src/wt.service.ts","line":88,"title":"Duplicate VAT rounding","why":"two copies","fix":"extract helper"}]

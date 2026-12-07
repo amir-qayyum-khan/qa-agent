@@ -1,0 +1,9 @@
+runs/
+.superpowers/
+node_modules/
+.env
+.env.*
+.DS_Store
+*.log
+projects/*/
+!projects/example/

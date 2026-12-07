@@ -1,0 +1,4 @@
+{"errors":[],"results":[
+ {"check_id":"python.django.security.injection.sql","path":"app/views.py","start":{"line":30,"col":5},"extra":{"severity":"ERROR","message":"Raw SQL with user input"}},
+ {"check_id":"generic.secrets.security.detected-jwt-token","path":"app/settings.py","start":{"line":2,"col":1},"extra":{"severity":"ERROR","message":"JWT token detected"}},
+ {"check_id":"python.lang.best-practice.open-never-closed","path":"app/io.py","start":{"line":8,"col":1},"extra":{"severity":"WARNING","message":"file opened but never closed"}}]}

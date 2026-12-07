@@ -1,0 +1,58 @@
+{
+  "name": "example",
+  "root": "/path/to/my-app",
+  "rulesFiles": ["CLAUDE.md"],
+  "repos": {
+    "frontend": {"path": "<root>/frontend", "graph": "graphify-out/graph.json"},
+    "backend": {"path": "<root>/backend", "graph": "graphify-out/graph.json"}
+  },
+  "app": {
+    "backendUrl": "http://127.0.0.1:8000/api/",
+    "frontendUrl": "http://localhost:4200",
+    "startCommands": [
+      "cd backend && docker compose up -d",
+      "cd frontend && npm run start"
+    ]
+  },
+  "e2e": {
+    "dir": "<root>/frontend/e2e",
+    "cli": "npx playwright",
+    "envFile": ".env.e2e",
+    "envExample": ".env.e2e.example",
+    "storageState": ".auth/storageState.json",
+    "rulesFiles": ["CLAUDE.md"]
+  },
+  "checks": [
+    {"name": "eslint", "repo": "frontend", "cmd": ["npx", "eslint", "-f", "json", "{files}"], "langs": ["ts", "html"], "parser": "eslint", "needsFiles": true},
+    {"name": "ruff", "repo": "backend", "cmd": ["ruff", "check", "--output-format", "json", "{files}"], "langs": ["py"], "parser": "ruff", "needsFiles": true},
+    {"name": "bandit", "repo": "backend", "cmd": ["bandit", "-q", "-f", "json", "{files}"], "langs": ["py"], "parser": "bandit", "needsFiles": true},
+    {"name": "semgrep-frontend", "repo": "frontend", "cmd": ["docker", "run", "--rm", "-v", "{repoPath}:/src", "-w", "/src", "semgrep/semgrep", "semgrep", "scan", "--metrics=off", "--json", "--config", "p/typescript", "--config", "p/secrets", "{files}"], "langs": ["ts", "html"], "parser": "semgrep", "needsFiles": true, "timeoutMs": 900000},
+    {"name": "semgrep-backend", "repo": "backend", "cmd": ["docker", "run", "--rm", "-v", "{repoPath}:/src", "-w", "/src", "semgrep/semgrep", "semgrep", "scan", "--metrics=off", "--json", "--config", "p/python", "--config", "p/django", "--config", "p/secrets", "{files}"], "langs": ["py"], "parser": "semgrep", "needsFiles": true, "timeoutMs": 900000},
+    {"name": "karma", "repo": "frontend", "cmd": ["npm", "run", "{test}", "--", "--code-coverage", "--karma-config={qaDir}/skill/template/karma.cov.cjs"], "langs": [], "parser": "exit", "needsFiles": false, "tests": "frontend", "perTest": true, "env": {"CHROME_BIN": "/usr/bin/google-chrome", "QA_COV_DIR": "{runDir}/coverage/frontend"}, "timeoutMs": 900000},
+    {"name": "django-tests", "repo": "backend", "cmd": ["python3", "-m", "coverage", "run", "--data-file={runDir}/coverage/backend/.coverage", "manage.py", "test", "--keepdb", "--noinput", "{testModules}"], "langs": [], "parser": "exit", "needsFiles": false, "tests": "backend", "timeoutMs": 900000}
+  ],
+  "unit": {
+    "maxProve": 5,
+    "maxFill": 3,
+    "frontend": {"kind": "karma", "scaffold": "angular", "cmd": ["npx", "ng", "test", "--main={main}", "--ts-config={tsconfig}", "--browsers=ChromeHeadless", "--watch=false", "--include={main}"], "env": {"CHROME_BIN": "/usr/bin/google-chrome"}, "timeoutMs": 600000},
+    "backend": {"kind": "django", "cmd": ["python3", "manage.py", "test", "--keepdb", "--noinput", "{module}"], "timeoutMs": 600000}
+  },
+  "mutation": {
+    "maxMutants": 8,
+    "frontend": {"kind": "karma", "cmd": ["npm", "run", "{test}"], "perTest": true, "env": {"CHROME_BIN": "/usr/bin/google-chrome"}, "link": ["node_modules"], "timeoutMs": 600000},
+    "backend": {"kind": "django", "cmd": ["python3", "manage.py", "test", "--keepdb", "--noinput", "{testModules}"], "link": [".env"], "timeoutMs": 600000}
+  },
+  "coverage": {
+    "backend": {"lcovCmd": ["python3", "-m", "coverage", "lcov", "--data-file={runDir}/coverage/backend/.coverage", "-o", "{runDir}/coverage/backend/backend.lcov"]}
+  },
+  "load": {
+    "local": {"baseUrl": "http://127.0.0.1:8000/api", "maxVus": 20, "maxDuration": "60s"},
+    "stage": {"baseUrl": "https://api-stage.example.com/api", "maxVus": 5, "maxDuration": "30s"},
+    "vars": {"org": "${E2E_ORG_ID}", "itemId": "${E2E_ITEM_ID}"}
+  },
+  "features": {
+    "checkout": {"aliases": ["cart", "pay"], "catalog": "catalog/checkout.md", "specDir": "specs/checkout", "docs": ["docs/checkout"]},
+    "billing": {"aliases": ["invoices"], "catalog": "catalog/billing.md", "specDir": "specs/billing", "docs": []}
+  },
+  "xlsxPython": "python3"
+}

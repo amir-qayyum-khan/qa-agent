@@ -1,0 +1,10 @@
+{
+  "name": "demo",
+  "root": "/tmp/qa-demo",
+  "rulesFiles": [],
+  "repos": {"app": {"path": "<root>/app", "graph": "graphify-out/graph.json"}},
+  "app": {"backendUrl": "http://127.0.0.1:1/", "frontendUrl": "http://127.0.0.1:1/", "startCommands": []},
+  "e2e": {"dir": "<root>/e2e", "cli": "node cli.js", "envFile": ".env.e2e", "envExample": ".env.e2e.example", "storageState": ".auth/s.json", "rulesFiles": []},
+  "checks": [],
+  "load": {"local": {"baseUrl": "http://127.0.0.1:1", "maxVus": 1, "maxDuration": "1s"}, "stage": {"baseUrl": "http://127.0.0.1:2", "maxVus": 1, "maxDuration": "1s"}, "vars": {}}
+}

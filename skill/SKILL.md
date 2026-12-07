@@ -1,0 +1,76 @@
+---
+name: qa
+description: QA one feature of a project end to end - maps it, runs lint/security/unit tests, writes test cases and Playwright specs, runs e2e and a k6 load test, reviews the code chunk by chunk, and writes a multi-page HTML report for the feature's author. Use when the user types /qa, or asks to "QA this feature", "test feature X", or "run QA on <feature>".
+---
+
+# /qa — feature QA
+
+`/qa <feature> [--cases <path|sheet-url|paste>] [--only quality,tests,load,manual,review] [--target local|stage] [--load-writes] [--refresh-map] [--mutation] [--council]`
+
+You are the orchestrator. Scripts and subagents do the work; you pass **file paths** between them.
+
+## Hard rules
+- Everything a person reads in the report (finding `why` and `fix`, case steps, notes) follows the humanize-writing rules, as written out in `agents/qa-plain.md`: start with what the user sees, then how the code causes it, keep every fact, file name and code token, add nothing, and no stock phrases.
+- Never read source files, chunk files, tool output or the run's JSON in full in this session. Read only the one-line results scripts print and the ≤15-line agent replies. (Exception: `cases.json`/`checks.json` counts via `node -e` one-liners if you need a number.)
+- Never commit, never edit app code. New specs and catalog lines stay uncommitted for the developer.
+- A step that fails is recorded and skipped; continue with the next step. The report shows it as "Not run".
+- `--target stage`: before any load runs, show the `load.mjs --plan` output and ask the user for an explicit yes. No yes → skip load.
+- Any destructive data step (e.g. `reset_e2e_org`) only after asking the user.
+
+`Q=~/.claude/skills/qa/bin` in every command below.
+
+## `--only`
+Default is everything. With `--only`, run step 1–3 and 7–9 always, plus: `quality` → step 4 checks; `tests` → step 4 cases + step 5 Playwright; `load` → step 5 load; `manual` → step 4 cases + step 5 Film; `review` → step 6.
+
+## Steps
+
+1. **Start**: `node $Q/start.mjs "$PWD" <all /qa args>`.
+   It prints `runDir=`, `configPath=`, `knowledgePath=`, `feature=`, `mapFresh=`. On `start error: Unknown feature …` show the known features and ask which one.
+
+2. **Preflight**: `node $Q/preflight.mjs <runDir>` (one line). If it lists stale graphs, run `graphify <repo path> --update` for each (AST only, no LLM cost). If backend or frontend is DOWN, tell the user the start commands (in `<runDir>/preflight.json`) once and carry on; e2e and load will be "Not run".
+
+3. **Map**: if `mapFresh=true`, skip. Otherwise dispatch **qa-scout** with: runDir, configPath, the feature key with its aliases and docs from the config, knowledgePath. Then `node $Q/map.mjs <runDir>`.
+
+4. **Checks + cases, in one message** (parallel):
+   - Bash, `run_in_background: true`: `node $Q/checks.mjs <runDir>`
+   - **qa-cases** with `mode: generate`, runDir, configPath, feature key, and `suppliedCases` if given:
+     - `.md`/`.csv`/`.txt` path → pass it as is.
+     - `.xlsx` → first `<xlsxPython from config> $Q/xlsx2csv.py <file> <runDir>/cases.supplied.csv`.
+     - Google Sheet URL → read it with the Google Drive connector and save rows to `<runDir>/cases.supplied.csv`.
+     - `paste` → ask the user to paste, then save it to `<runDir>/cases.supplied.md`.
+
+   - When checks finish: `node $Q/coverage.mjs <runDir>` (one line: line coverage of the feature's files from the unit test runs).
+   - **Mutation** (only with `--mutation`; after coverage, never in parallel with other unit test runs): `node $Q/mutation.mjs <runDir>` (one line: score, killed, survived). It takes about 1–2 min per mutant and runs in a copy of each repo.
+   - **Fill**: `node $Q/unit.mjs <runDir> plan fill`. If it planned items, dispatch **qa-unit** with `mode: fill`, runDir and configPath, in parallel with step 5. Then run `node $Q/unit.mjs <runDir> run fill`.
+
+5. **Run** (needs the app up and a usable `e2e/.env.e2e`; skip otherwise):
+   - `envE2e` in preflight.json: `present` → go on. `created` → ask the user once whether the copied values (user, password, org ids) are real; no → skip e2e and load. `missing-example` → skip (the report says why).
+   - Playwright: `node $Q/pw.mjs <runDir>` (prints the log's last 3 lines). It runs the feature's specDir with a video of every test (size from `film` in the config, 720p by default) through a temporary config next to the project's, and deletes that config afterwards.
+   - Failures → **qa-cases** `mode: heal` with runDir, configPath, feature. If it fixed anything, rerun `pw.mjs` once (the whole specDir, so results.json stays complete).
+   - Load: `node $Q/load.mjs <runDir> --plan`. Local → `node $Q/load.mjs <runDir>`. Stage → show the plan, wait for the user's yes, then `node $Q/load.mjs <runDir> --yes`. Never add `--yes` without that yes. The script refuses stage without `--yes` and refuses write endpoints on stage.
+
+   - **Film** (manual cases; needs the app up and `agent-browser` on PATH; after Playwright, never in parallel with it, because both log in): `node $Q/film.mjs <runDir> prepare` (one line; it logs in again and writes `videos/plan.json`). If it planned cases, dispatch **qa-film** with runDir. Then `node $Q/film.mjs <runDir> collect` (one line: done, partial, failed, missing). Videos are 720p by default (`film: {width, height}` in the config to change it).
+
+6. **Review**: `node $Q/chunks.mjs <runDir>` prints `Review estimate: N tokens in K chunks` — tell the user this line. Then read the chunk ids from `<runDir>/chunks/index.json` (ids only: `node -e "console.log(require('<runDir>/chunks/index.json').chunks.map(c=>c.id).join(' '))"`) and dispatch **qa-review** for each, **up to 4 per message**, with: `chunkPath=<runDir>/chunks/<id>.txt`, `rulesFiles=` the project rulesFiles (absolute, from the config root), `outPath=<runDir>/findings/<id>.json`.
+
+   **Plain language** (after all review agents finish): dispatch **qa-plain** with runDir and the chunk ids (the findings file names, which you already read for the review). It rewrites each finding's `why` and `fix` for people into `<runDir>/plain/`. Then run `node $Q/plain.mjs <runDir>` to merge them; it skips any file that does not line up and keeps the reviewer's wording under `orig`.
+
+   **Prove** (after all review agents finish): `node $Q/unit.mjs <runDir> plan prove`. If it planned items, dispatch **qa-unit** with `mode: prove`, runDir and configPath. Then run `node $Q/unit.mjs <runDir> run prove`, which prints a line such as `2 confirmed · 1 not-reproduced`.
+
+   **Council** (only with `--council`; after Prove): run the `review-council` skill on the whole feature, not a diff. Give every reviewer `cat <runDir>/chunks/*.txt` as the source bundle and a context file with the feature's purpose (from its docs). Verify each finding against the code, then write `<runDir>/council.json`: `{scope, reviewers:[{name, model, status: ok|failed, note}], findings:[{severity: P0-P3, sources:[codex|gemini|sec|perf|logic|reg|rob], title, file, line, why, fix}], disagreements:[text], dismissed:[{sources, title, file, line, reason}]}`. Write every `why` and `fix` by the rules in `agents/qa-plain.md`. The report's Council review tab shows it. Do not apply fixes; this is review only.
+
+7. **Report**: `node $Q/cost.mjs <runDir>`, then `node $Q/trend.mjs <runDir>` (it adds this run to `<knowledge dir>/<feature>.trend.jsonl`), then `node $Q/report.mjs <runDir>`.
+
+8. **Learn**: copy `<runDir>/map.json` to `<knowledge dir>/<feature>.map.json`. Update `<knowledgePath>` (create if missing), keeping it under 60 lines:
+   - date, verdict, unit tests passed/total and coverage % (from the trend line), run tokens per model (from the cost line)
+   - where the feature lives (one line per main file), endpoints
+   - flaky specs and app bugs found (from heal.json outcomes), findings confirmed by a unit test, known false positives (including findings `not-reproduced` by a test)
+   Edit only those sections; keep what earlier runs wrote unless it is now wrong.
+
+9. **Reply** (short):
+   - report path (`<runDir>/index.html`) and verdict
+   - e2e pass/fail, unit test status, checks with errors
+   - top 3 issues (title + file:line) — from `node -e` on findings, high first
+   - tokens per model from the cost line
+   - unit: proof results (confirmed / not reproduced), new unit tests added, coverage %, mutation score if run
+   - new uncommitted files to review: `git -C <repo> status --short` for each repo (e2e specs, `*.qa.spec.ts` + their `test-qa-*.ts`/`tsconfig.qa-*.spec.json`, `test_qa_*.py`)

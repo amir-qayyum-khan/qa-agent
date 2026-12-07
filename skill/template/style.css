@@ -1,0 +1,142 @@
+/* QA report. Full-width layout, severity and status shown by colour as well as text. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1b1f27; --muted: #5d6675; --line: #e1e5eb; --soft: #eef1f5; --link: #1d4ed8;
+  --high-bg: #fde7e5; --high-fg: #a1241a; --high-bar: #e5484d;
+  --med-bg: #fff0d1; --med-fg: #7c4a03; --med-bar: #f5a524;
+  --low-bg: #e3edfc; --low-fg: #1e4a8c; --low-bar: #5b8def;
+  --pass-bg: #dcf3e3; --pass-fg: #17602b; --pass-bar: #2fa84f;
+  --fail-bg: #fde7e5; --fail-fg: #a1241a; --fail-bar: #e5484d;
+  --other-bg: #e9ecf1; --other-fg: #3c4452; --other-bar: #8a93a3;
+  --shadow: 0 1px 2px rgba(20, 28, 45, .06);
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101216; --surface: #181b21; --fg: #e8eaee; --muted: #9aa3b2; --line: #2a2f38; --soft: #20242c; --link: #8fb4ff;
+    --high-bg: #4b1f1c; --high-fg: #ffb4ab; --high-bar: #ff6b6b;
+    --med-bg: #45340f; --med-fg: #ffd48a; --med-bar: #f5b13d;
+    --low-bg: #1c2e49; --low-fg: #a9c8ff; --low-bar: #6b9cf5;
+    --pass-bg: #173b23; --pass-fg: #9fe3b2; --pass-bar: #46c06a;
+    --fail-bg: #4b1f1c; --fail-fg: #ffb4ab; --fail-bar: #ff6b6b;
+    --other-bg: #2a2f38; --other-fg: #c9cfd9; --other-bar: #7c8595;
+    --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html { color-scheme: light dark; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+
+/* Header: title on top, page tabs below, both edge to edge. */
+header { background: var(--surface); border-bottom: 1px solid var(--line); padding: 18px clamp(16px, 3vw, 40px) 0; position: sticky; top: 0; z-index: 5; }
+h1 { font-size: 20px; line-height: 1.3; font-weight: 650; margin: 0 0 12px; letter-spacing: -.01em; text-wrap: balance; }
+nav { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: -1px; }
+nav a { color: var(--muted); text-decoration: none; padding: 9px 14px; border-bottom: 2px solid transparent; font-weight: 550; }
+nav a:hover { color: var(--fg); }
+nav a[aria-current="page"] { color: var(--link); border-bottom-color: var(--link); }
+main { padding: 24px clamp(16px, 3vw, 40px) 40px; width: 100%; }
+footer { padding: 16px clamp(16px, 3vw, 40px); color: var(--muted); border-top: 1px solid var(--line); font-size: 13px; }
+footer p { margin: 0; }
+a { color: var(--link); }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 650; margin: 32px 0 10px; }
+h3 { font-size: 15px; margin: 22px 0 8px; }
+main > h2:first-child { margin-top: 0; }
+code, pre { font: 12.5px/1.45 var(--mono); }
+code { background: var(--soft); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; background: var(--soft); padding: 8px 10px; border-radius: 6px; }
+small { color: var(--muted); }
+.muted { color: var(--muted); }
+
+/* Tables: full width inside a card, sticky column titles, zebra-free with soft row dividers. */
+.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+table { border-collapse: collapse; width: 100%; min-width: 720px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: var(--soft); }
+th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; background: var(--surface); white-space: nowrap; }
+td { overflow-wrap: anywhere; }
+/* Issue tables: narrow badge columns, wide text columns. */
+table.issues th:nth-child(1) { width: 92px; } table.issues th:nth-child(2) { width: 110px; }
+table.issues th:nth-child(3) { width: 18%; } table.issues th:nth-child(4) { width: 16%; } table.issues th:nth-child(5) { width: 38%; }
+table.issues td:nth-child(4) code { word-break: break-all; }
+table.issues td:nth-child(4) code { background: none; padding: 0; }
+table.issues td:nth-child(3) { font-weight: 600; }
+table.issues tr[data-sev="high"] td:first-child { box-shadow: inset 4px 0 0 var(--high-bar); }
+table.issues tr[data-sev="medium"] td:first-child { box-shadow: inset 4px 0 0 var(--med-bar); }
+table.issues tr[data-sev="low"] td:first-child { box-shadow: inset 4px 0 0 var(--low-bar); }
+
+/* Summary tiles. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 16px 0 8px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; box-shadow: var(--shadow); border-top: 3px solid var(--other-bar); }
+.tile b { display: block; font-size: 30px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tile span { color: var(--muted); font-size: 13px; }
+.tile.t-pass { border-top-color: var(--pass-bar); } .tile.t-fail { border-top-color: var(--fail-bar); } .tile.t-warn { border-top-color: var(--med-bar); }
+
+/* Badges. */
+.sev, .st { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: .03em; white-space: nowrap; }
+.sev-high { background: var(--high-bg); color: var(--high-fg); }
+.sev-medium { background: var(--med-bg); color: var(--med-fg); }
+.sev-low { background: var(--low-bg); color: var(--low-fg); }
+.st { background: var(--other-bg); color: var(--other-fg); }
+.st-pass, .st-fixed, .st-added, .st-better { background: var(--pass-bg); color: var(--pass-fg); }
+.st-fail, .st-error, .st-app-bug, .st-worse, .st-confirmed, .st-confirmed-by-test, .st-fails, .st-broken { background: var(--fail-bg); color: var(--fail-fg); }
+.st-skipped, .st-flaky, .st-inconclusive, .st-test-inconclusive, .st-not-written { background: var(--med-bg); color: var(--med-fg); }
+
+.verdict { font-size: 17px; padding: 14px 18px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); border-left: 6px solid var(--other-bar); box-shadow: var(--shadow); margin: 0; }
+.v-pass { border-left-color: var(--pass-bar); } .v-fail { border-left-color: var(--fail-bar); } .v-incomplete { border-left-color: var(--med-bar); }
+.notice, .notrun { background: var(--med-bg); color: var(--med-fg); border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+.notrun { background: var(--soft); color: var(--muted); }
+
+/* Issue filter chips (issues page). */
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.filters button { font: inherit; font-size: 13px; font-weight: 600; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+.filters button[aria-pressed="true"] { background: var(--link); border-color: var(--link); color: #fff; }
+
+details summary { cursor: pointer; color: var(--link); font-weight: 600; }
+details pre { margin-top: 6px; max-height: 260px; overflow: auto; }
+
+.thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+.thumbs img { width: 150px; height: 100px; object-fit: cover; border: 1px solid var(--line); border-radius: 6px; }
+.case { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin: 10px 0; box-shadow: var(--shadow); }
+.case ol { margin: 8px 0; padding-left: 22px; }
+.case p { margin: 6px 0 0; }
+@media (max-width: 640px) { .tile b { font-size: 24px; } th, td { padding: 8px 10px; } }
+
+/* Coverage bar */
+.bar { display: inline-block; width: 80px; height: 8px; border-radius: 4px; background: var(--soft); vertical-align: middle; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--pass-bar); }
+
+/* Case cards */
+.lead { font-size: 15px; margin: 0 0 14px; }
+.case-card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; margin: 0 0 10px; box-shadow: var(--shadow); }
+.case-card > summary { padding: 12px 16px; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.case-card .cid { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+.case-card .ctitle { font-weight: 600; }
+.case-body { padding: 0 16px 14px 32px; max-width: 75ch; }
+.case-body h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.case-body ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+td video { width: 320px; max-width: 100%; border-radius: 6px; border: 1px solid var(--line); display: block; }
+.case-body video, .case video { width: min(720px, 100%); border-radius: 8px; border: 1px solid var(--line); }
+td ul { margin: 4px 0 0; padding-left: 18px; }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.shots figure { margin: 0; }
+.shots img { width: 100%; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.shots figcaption { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+.case-body:has(.shots), .case-body:has(video) { max-width: none; }
+.case-body ol, .case-body > p { max-width: 75ch; }
+table.proof td:first-child, table.proof th:first-child { white-space: nowrap; width: 48px; }
+.st-no-test-written { background: var(--med-bg); color: var(--med-fg); }
+table.issues td p { margin: 0; }
+table.issues td:nth-child(5) p { font-weight: 600; }
+table.issues td ul { display: grid; gap: 4px; }
+table.issues td code { font-size: 12px; background: var(--soft); padding: 0 4px; border-radius: 4px; }
+
+/* Step lists: what to do, then what you should see */
+ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 80ch; }
+ol.steps .do { display: block; }
+ol.steps .see { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.case h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.case ul { margin: 0; padding-left: 20px; }
+.st-not-reached { background: var(--med-bg); color: var(--med-fg); }

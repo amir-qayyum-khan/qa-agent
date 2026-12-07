@@ -1,0 +1,5 @@
+[{"filePath":"/repo/src/app/a.ts","messages":[
+ {"ruleId":"no-undef","severity":2,"message":"'x' is not defined.","line":3,"column":1},
+ {"ruleId":"@typescript-eslint/no-explicit-any","severity":1,"message":"Unexpected any.","line":7,"column":9}],"errorCount":1,"warningCount":1},
+ {"filePath":"/repo/src/app/b.html","messages":[
+ {"ruleId":"@angular-eslint/template/eqeqeq","severity":2,"message":"Expected ===","line":12,"column":4}],"errorCount":1,"warningCount":0}]

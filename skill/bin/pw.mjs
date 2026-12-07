@@ -1,0 +1,61 @@
+// Step 5: run the feature's Playwright specs with a video of every test (the project config keeps video only on failure).
+// Usage: node pw.mjs <runDir>
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { loadConfig, runCmd, readJson, isMain } from '../lib/util.mjs';
+
+const VIDEO_CONFIG = '.qa-video.playwright.config.ts';
+
+/**
+ * TypeScript for a Playwright config that extends the project's own and records every test.
+ * @param {string} baseFile the project's config file name, next to the new one
+ * @param {{width:number, height:number}} size video size
+ * @returns {string}
+ */
+export function videoConfig(baseFile, { width, height }) {
+  return `// Written by /qa for one Playwright run and deleted after it.
+import base from ${JSON.stringify(`./${basename(baseFile).replace(/\.[cm]?[jt]s$/, '')}`)};
+// Recording a video slows each test down, so the time limit grows by half.
+export default { ...base, timeout: Math.round((base.timeout ?? 30000) * 1.5),
+  use: { ...base.use, video: { mode: 'on', size: { width: ${width}, height: ${height} } } } };
+`;
+}
+
+/**
+ * Run `<specDir>` with the video config, the JSON reporter into <runDir>/pw/results.json and the log into pw/run.log.
+ * The video config sits next to the project's config (so its relative paths still resolve) and is always removed.
+ * @param {string} runDir
+ * @param {object} cfg project config
+ * @param {string} feature feature key
+ * @returns {Promise<{code:number|null, tail:string}>} exit code and the log's last 3 lines
+ */
+export async function runPlaywright(runDir, cfg, feature) {
+  const { width, height } = { width: 1280, height: 720, ...cfg.film };
+  // Absolute, because Playwright runs from the e2e folder.
+  const out = join(resolve(runDir), 'pw');
+  mkdirSync(out, { recursive: true });
+  const configPath = join(cfg.e2e.dir, VIDEO_CONFIG);
+  writeFileSync(configPath, videoConfig(cfg.e2e.config ?? 'playwright.config.ts', { width, height }));
+  try {
+    const r = await runCmd([...cfg.e2e.cli.split(' '), 'test', cfg.features[feature].specDir, '--config', configPath,
+      '--reporter=json,list', `--output=${join(out, 'artifacts')}`],
+    { cwd: cfg.e2e.dir, env: { PLAYWRIGHT_JSON_OUTPUT_FILE: join(out, 'results.json') }, timeoutMs: 3 * 3600000 });
+    const log = r.stdout + r.stderr;
+    writeFileSync(join(out, 'run.log'), log);
+    return { code: r.code, tail: log.trim().split('\n').slice(-3).join('\n') };
+  } finally {
+    rmSync(configPath, { force: true });
+  }
+}
+
+if (isMain(import.meta.url)) {
+  const runDir = process.argv[2];
+  try {
+    const run = readJson(join(runDir, 'run.json'));
+    const { tail } = await runPlaywright(runDir, loadConfig(run.project), run.feature);
+    console.log(tail);
+  } catch (e) {
+    console.log(`pw error: ${e.message}`);
+    process.exitCode = 1;
+  }
+}

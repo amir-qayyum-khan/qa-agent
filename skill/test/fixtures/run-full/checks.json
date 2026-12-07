@@ -1,0 +1,4 @@
+{"steps":[
+ {"name":"eslint","status":"fail","counts":{"error":1,"warning":1,"info":0},"top":[{"file":"src/wt.service.ts","line":12,"rule":"no-undef","message":"'x' is not defined & unused","severity":"error"},{"file":"src/wt.service.ts","line":30,"rule":"no-explicit-any","message":"Unexpected any","severity":"warning"}]},
+ {"name":"semgrep-backend","status":"error","reason":"docker: not running","counts":{"error":0,"warning":0,"info":0},"top":[]},
+ {"name":"pytest","unit":true,"status":"skipped","reason":"no backend unit tests mapped","counts":{"error":0,"warning":0,"info":0},"top":[]}]}

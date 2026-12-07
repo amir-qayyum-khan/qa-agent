@@ -1,0 +1,1 @@
+{"backend":{"url":"http://127.0.0.1:8000/api/","up":false},"frontend":{"url":"http://localhost:4200","up":false},"envE2e":"created","graph":{},"startCommands":["cd backend && docker compose up -d"]}

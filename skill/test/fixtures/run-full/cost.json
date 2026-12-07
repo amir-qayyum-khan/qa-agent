@@ -1,0 +1,1 @@
+{"byModel":{"claude-haiku-5-5":{"input":10,"cacheWrite":2000,"cacheRead":7000,"output":300},"claude-opus-5-5":{"input":5,"cacheWrite":3000,"cacheRead":5000,"output":900}},"totalTokens":18215,"headroomSaved":1200}

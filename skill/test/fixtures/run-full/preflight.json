@@ -1,0 +1,1 @@
+{"backend":{"url":"http://127.0.0.1:8000/api/","up":true},"frontend":{"url":"http://localhost:4200","up":true},"envE2e":"present","graph":{},"startCommands":[]}

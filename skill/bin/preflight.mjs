@@ -1,0 +1,78 @@
+// Step 0: is the app up, does e2e/.env.e2e exist, are the code graphs current? Writes preflight.json.
+// Usage: node preflight.mjs <runDir>   (always exits 0)
+import { copyFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { loadConfig, runCmd, readJson, writeJson, isMain } from '../lib/util.mjs';
+
+/**
+ * Check whether a server answers at url. Any HTTP status counts as up.
+ * @param {string} url
+ * @param {number} [timeoutMs=3000]
+ * @returns {Promise<boolean>} false on connection error or timeout
+ */
+export async function checkUrl(url, timeoutMs = 3000) {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'manual' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Compare a graphify graph's build commit with the repo's HEAD.
+ * @param {string} repoPath git repo root
+ * @param {string} graphPath graph.json path relative to the repo
+ * @returns {Promise<{builtAt:string|null, head:string|null, stale:boolean}>} stale when missing or different
+ */
+export async function graphState(repoPath, graphPath) {
+  const builtAt = readJson(join(repoPath, graphPath), {}).built_at_commit ?? null;
+  const r = await runCmd(['git', '-C', repoPath, 'rev-parse', 'HEAD'], { timeoutMs: 10000 });
+  const head = r.code === 0 ? r.stdout.trim() : null;
+  return { builtAt, head, stale: !builtAt || builtAt !== head };
+}
+
+/**
+ * Make sure the e2e env file exists, copying the example on first run.
+ * @param {string} dir e2e folder
+ * @param {string} envFile e.g. ".env.e2e"
+ * @param {string} envExample e.g. ".env.e2e.example"
+ * @returns {"present"|"created"|"missing-example"}
+ */
+export function ensureEnvE2e(dir, envFile, envExample) {
+  if (existsSync(join(dir, envFile))) return 'present';
+  if (!existsSync(join(dir, envExample))) return 'missing-example';
+  copyFileSync(join(dir, envExample), join(dir, envFile));
+  return 'created';
+}
+
+/**
+ * Run every preflight check for the run's project and write <runDir>/preflight.json.
+ * @param {string} runDir run directory holding run.json
+ * @returns {Promise<object>} the preflight result
+ */
+export async function preflight(runDir) {
+  const cfg = loadConfig(readJson(join(runDir, 'run.json')).project);
+  const [backendUp, frontendUp] = await Promise.all([checkUrl(cfg.app.backendUrl), checkUrl(cfg.app.frontendUrl)]);
+  const graph = {};
+  for (const [name, repo] of Object.entries(cfg.repos)) graph[name] = await graphState(repo.path, repo.graph);
+  const result = {
+    backend: { url: cfg.app.backendUrl, up: backendUp },
+    frontend: { url: cfg.app.frontendUrl, up: frontendUp },
+    envE2e: ensureEnvE2e(cfg.e2e.dir, cfg.e2e.envFile, cfg.e2e.envExample),
+    graph,
+    startCommands: backendUp && frontendUp ? [] : cfg.app.startCommands,
+  };
+  writeJson(join(runDir, 'preflight.json'), result);
+  return result;
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    const r = await preflight(process.argv[2]);
+    const stale = Object.entries(r.graph).filter(([, g]) => g.stale).map(([n]) => n);
+    console.log(`backend ${r.backend.up ? 'up' : 'DOWN'} · frontend ${r.frontend.up ? 'up' : 'DOWN'} · .env.e2e ${r.envE2e} · stale graphs: ${stale.join(',') || 'none'}`);
+  } catch (e) {
+    console.log(`preflight error: ${e.message}`);
+  }
+}

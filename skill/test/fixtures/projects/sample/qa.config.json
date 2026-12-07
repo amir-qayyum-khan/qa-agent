@@ -1,0 +1,32 @@
+{
+  "name": "sample",
+  "root": "/tmp/qa-sample",
+  "rulesFiles": ["CLAUDE.md"],
+  "repos": {
+    "frontend": {"path": "<root>/frontend", "graph": "graphify-out/graph.json"},
+    "backend": {"path": "<root>/backend", "graph": "graphify-out/graph.json"}
+  },
+  "app": {
+    "backendUrl": "http://127.0.0.1:8000/api/",
+    "frontendUrl": "http://localhost:4200",
+    "startCommands": []
+  },
+  "e2e": {
+    "dir": "<root>/frontend/e2e",
+    "cli": "npx playwright",
+    "envFile": ".env.e2e",
+    "envExample": ".env.e2e.example",
+    "storageState": ".auth/storageState.json",
+    "rulesFiles": ["CLAUDE.md"]
+  },
+  "checks": [],
+  "load": {
+    "local": {"baseUrl": "http://127.0.0.1:8000/api", "maxVus": 20, "maxDuration": "60s"},
+    "stage": {"baseUrl": "https://api-stage.example.com/api", "maxVus": 5, "maxDuration": "30s"},
+    "vars": {}
+  },
+  "features": {
+    "billing": {"aliases": ["bill", "invoices"], "catalog": "catalog/billing.md", "specDir": "specs/billing", "docs": []},
+    "checkout": {"aliases": ["cart"], "catalog": "catalog/checkout.md", "specDir": "specs/checkout", "docs": []}
+  }
+}

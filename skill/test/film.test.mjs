@@ -1,0 +1,100 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { captionJs, planFilm, freshState, collectFilm, markFilm } from '../bin/film.mjs';
+import { readJson } from '../lib/util.mjs';
+
+const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
+
+test('the caption script is valid JavaScript for any step text', () => {
+  for (const t of ['Click "Done"', "it's `x`\nnext", '</script><b>', '']) {
+    assert.doesNotThrow(() => new Function(captionJs(t)), t);
+    assert.ok(captionJs(t).includes(JSON.stringify(t)));
+  }
+});
+
+test('planFilm takes only manual cases, makes safe file names and defaults to 720p', () => {
+  const cases = [{ id: 'H-01', type: 'auto' }, { id: 'H 05/x', title: 'Rename', type: 'manual', steps: ['a'] }, null];
+  const p = planFilm(cases, {});
+  assert.deepEqual([p.width, p.height], [1280, 720]);
+  assert.deepEqual(p.items, [{ id: 'H 05/x', title: 'Rename', session: 'film-H-05-x', video: 'videos/H-05-x.mp4' }]);
+  assert.equal(planFilm(cases, { film: { width: 1920, height: 1080 } }).height, 1080);
+});
+
+test('freshState marks the session active now and leaves the input alone', () => {
+  const s = { cookies: [], origins: [{ origin: 'http://x', localStorage: [{ name: 'lastActivity', value: '1' }, { name: 'token', value: 't' }] }] };
+  const out = freshState(s, 42);
+  assert.equal(out.origins[0].localStorage[0].value, '42');
+  assert.equal(out.origins[0].localStorage[1].value, 't');
+  assert.equal(s.origins[0].localStorage[0].value, '1');
+});
+
+function filmRun() {
+  const dir = mkdtempSync(join(tmpdir(), 'qa-film-'));
+  mkdirSync(join(dir, 'videos'));
+  writeFileSync(join(dir, 'videos', 'plan.json'), JSON.stringify({ width: 1280, height: 720, items: [
+    { id: 'A', session: 'film-A', video: 'videos/A.mp4' }, { id: 'B', session: 'film-B', video: 'videos/B.mp4' }] }));
+  writeFileSync(join(dir, 'videos', '.state.json'), '{}');
+  return dir;
+}
+
+test('collect reports a missing video and removes the saved login', () => {
+  const dir = filmRun();
+  const r = collectFilm(dir);
+  assert.deepEqual(r.items.map((i) => i.status), ['missing', 'missing']);
+  assert.ok(!existsSync(join(dir, 'videos', '.state.json')));
+  assert.deepEqual(readJson(join(dir, 'videos', 'index.json')).items.length, 2);
+});
+
+test('collect scales a video to 720p and keeps the agent\'s partial status', { skip: !hasFfmpeg }, () => {
+  const dir = filmRun();
+  spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=10', '-t', '1', '-pix_fmt', 'yuv420p', join(dir, 'videos', 'A.mp4')]);
+  writeFileSync(join(dir, 'videos', 'A.json'), JSON.stringify({ status: 'partial', stoppedAt: 3, note: 'Done button missing' }));
+  const a = collectFilm(dir).items[0];
+  assert.deepEqual([a.status, a.stoppedAt, a.note], ['partial', 3, 'Done button missing']);
+  assert.deepEqual([a.files[0].href, a.files[0].height], ['videos/A.mp4', 720]);
+});
+
+test('collect lists both recordings of a two-browser case', { skip: !hasFfmpeg }, () => {
+  const dir = filmRun();
+  for (const f of ['A-a.mp4', 'A-b.mp4']) spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=10', '-t', '1', '-pix_fmt', 'yuv420p', join(dir, 'videos', f)]);
+  writeFileSync(join(dir, 'videos', 'A.json'), JSON.stringify({ status: 'done', files: ['A-a.mp4', 'A-b.mp4'] }));
+  const a = collectFilm(dir).items[0];
+  assert.equal(a.status, 'done');
+  assert.deepEqual(a.files.map((f) => f.href), ['videos/A-a.mp4', 'videos/A-b.mp4']);
+});
+
+test('collect refuses file names that leave the videos folder', () => {
+  const dir = filmRun();
+  writeFileSync(join(dir, 'videos', 'A.json'), JSON.stringify({ status: 'done', files: ['../../etc/passwd'] }));
+  assert.equal(collectFilm(dir).items[0].status, 'missing');
+});
+
+test('an unreadable status file is not reported as done', { skip: !hasFfmpeg }, () => {
+  const dir = filmRun();
+  spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=10', '-t', '1', '-pix_fmt', 'yuv420p', join(dir, 'videos', 'A.mp4')]);
+  writeFileSync(join(dir, 'videos', 'A.json'), '{"status": "partial", "note": "error "x" shown"}');
+  const a = collectFilm(dir).items[0];
+  assert.equal(a.status, 'partial');
+  assert.match(a.note, /could not be read/);
+});
+
+test('markFilm writes a status collect can read, quotes and all', { skip: !hasFfmpeg }, () => {
+  const dir = filmRun();
+  spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=10', '-t', '1', '-pix_fmt', 'yuv420p', join(dir, 'videos', 'A.mp4')]);
+  markFilm(dir, 'A', 'partial', '13', 'The error "Heading name is required" showed');
+  const a = collectFilm(dir).items[0];
+  assert.deepEqual([a.status, a.stoppedAt, a.note], ['partial', 13, 'The error "Heading name is required" showed']);
+  assert.throws(() => markFilm(dir, '../x', 'done'));
+  assert.throws(() => markFilm(dir, 'A', 'great'));
+});
+
+test('collect finds the two browser recordings without a files list', { skip: !hasFfmpeg }, () => {
+  const dir = filmRun();
+  for (const f of ['A-a.mp4', 'A-b.mp4']) spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=10', '-t', '1', '-pix_fmt', 'yuv420p', join(dir, 'videos', f)]);
+  markFilm(dir, 'A', 'done');
+  assert.deepEqual(collectFilm(dir).items[0].files.map((f) => f.href), ['videos/A-a.mp4', 'videos/A-b.mp4']);
+});

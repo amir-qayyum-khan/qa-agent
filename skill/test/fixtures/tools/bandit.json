@@ -1,0 +1,4 @@
+{"errors":[],"results":[
+ {"filename":"./app/views.py","line_number":4,"issue_severity":"HIGH","issue_text":"subprocess call with shell=True identified, security issue.","test_id":"B602"},
+ {"filename":"./app/views.py","line_number":20,"issue_severity":"HIGH","issue_text":"Use of exec detected.","test_id":"B102"},
+ {"filename":"./app/models.py","line_number":5,"issue_severity":"MEDIUM","issue_text":"Possible hardcoded password: 'hunter2'","test_id":"B105"}]}

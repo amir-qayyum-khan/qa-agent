@@ -1,0 +1,3 @@
+[{"code":"F821","message":"Undefined name `undefined_name`","filename":"/repo/app/views.py","location":{"row":3,"column":7}},
+ {"code":"F632","message":"Use `==` to compare constant literals","filename":"/repo/app/views.py","location":{"row":9,"column":4}},
+ {"code":"F401","message":"`os` imported but unused","filename":"/repo/app/models.py","location":{"row":1,"column":8}}]

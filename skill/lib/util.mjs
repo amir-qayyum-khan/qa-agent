@@ -1,0 +1,158 @@
+// Shared helpers for every qa-agent script. Node built-ins only.
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, realpathSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** Absolute path of the qa-agent repo root. */
+export const QA_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+const REQUIRED = ['name', 'root', 'rulesFiles', 'repos', 'app', 'e2e', 'checks', 'load', 'features'];
+
+/**
+ * Directory holding one folder per project.
+ * @returns {string} QA_PROJECTS_DIR when set (tests), else <QA_ROOT>/projects
+ */
+function projectsDir() {
+  return process.env.QA_PROJECTS_DIR || join(QA_ROOT, 'projects');
+}
+
+/**
+ * Parse a KEY=VALUE env file. Blank lines and # comments are ignored; surrounding quotes are stripped.
+ * @param {string} path env file path
+ * @returns {Record<string,string>} parsed values, {} when the file is missing
+ */
+function readEnvFile(path) {
+  if (!existsSync(path)) return {};
+  const out = {};
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (m) out[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return out;
+}
+
+/**
+ * Recursively transform all string values in a parsed JSON value without re-serializing JSON.
+ * @param {*} val
+ * @param {(s:string)=>string} fn
+ * @returns {*}
+ */
+function mapStrings(val, fn) {
+  if (typeof val === 'string') return fn(val);
+  if (Array.isArray(val)) return val.map((item) => mapStrings(item, fn));
+  if (val && typeof val === 'object') {
+    return Object.fromEntries(Object.entries(val).map(([k, v]) => [k, mapStrings(v, fn)]));
+  }
+  return val;
+}
+
+/**
+ * Load and expand a project's qa.config.json.
+ * `<root>` becomes config.root; `${VAR}` comes from the e2e env file, then process env, else "".
+ * @param {string} project folder name under projects/
+ * @returns {object} the expanded config
+ * @throws {Error} "qa.config: missing <field>" when a required field is absent
+ */
+export function loadConfig(project) {
+  const raw = JSON.parse(readFileSync(join(projectsDir(), project, 'qa.config.json'), 'utf8'));
+  for (const field of REQUIRED) {
+    if (raw[field] === undefined) throw new Error(`qa.config: missing ${field}`);
+  }
+  const withRoot = mapStrings(raw, (s) => s.replaceAll('<root>', raw.root));
+  const env = { ...readEnvFile(join(withRoot.e2e.dir, withRoot.e2e.envFile)), ...process.env };
+  // Unknown ${VAR} expands to "" so a missing value never reaches a URL as literal text.
+  return mapStrings(withRoot, (s) => s.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, k) => env[k] ?? ''));
+}
+
+/**
+ * Find the project whose root or any repo path contains cwd.
+ * @param {string} cwd directory the user ran /qa from
+ * @returns {string} project name
+ * @throws {Error} "No qa project for <cwd>"
+ */
+export function resolveProject(cwd) {
+  const dir = resolve(cwd);
+  const inside = (base) => dir === base || dir.startsWith(base + sep);
+  for (const name of readdirSync(projectsDir())) {
+    let cfg;
+    try { cfg = loadConfig(name); } catch { continue; }
+    if (inside(cfg.root) || Object.values(cfg.repos).some((r) => inside(r.path))) return name;
+  }
+  throw new Error(`No qa project for ${cwd}`);
+}
+
+/**
+ * Run a command without a shell. Never throws.
+ * @param {string[]} cmd binary followed by its arguments
+ * @param {{cwd?:string, timeoutMs?:number, env?:Record<string,string>}} [opts]
+ * @returns {Promise<{code:number|null, stdout:string, stderr:string, timedOut:boolean, spawnError?:string}>}
+ */
+export function runCmd(cmd, { cwd, timeoutMs = 600000, env } = {}) {
+  return new Promise((done) => {
+    let stdout = '', stderr = '', timedOut = false, settled = false;
+    const finish = (r) => { if (!settled) { settled = true; clearTimeout(timer); done(r); } };
+    // detached: the child leads its own process group, so a timeout can kill grandchildren too
+    // (npm → ng → karma → Chrome would otherwise keep stdout open and the call would never end).
+    const child = spawn(cmd[0], cmd.slice(1), { cwd, env: { ...process.env, ...env }, detached: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+      finish({ code: null, stdout, stderr, timedOut });
+    }, timeoutMs);
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.on('error', (e) => finish({ code: null, stdout, stderr, timedOut, spawnError: e.message }));
+    child.on('close', (code) => finish({ code, stdout, stderr, timedOut }));
+  });
+}
+
+/**
+ * Read a JSON file.
+ * @param {string} path
+ * @param {*} [fallback] returned when the file is missing or invalid; when omitted the error is thrown
+ * @returns {*} parsed value
+ */
+export function readJson(path, fallback) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch (e) {
+    if (fallback !== undefined) return fallback;
+    throw e;
+  }
+}
+
+/**
+ * Write pretty JSON, creating parent folders.
+ * @param {string} path
+ * @param {*} obj
+ * @returns {void}
+ */
+export function writeJson(path, obj) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(obj, null, 2) + '\n');
+}
+
+/**
+ * True when the module at metaUrl is the script node was started with.
+ * Compares real paths because scripts are usually run through the ~/.claude/skills/qa symlink.
+ * @param {string} metaUrl the caller's import.meta.url
+ * @returns {boolean}
+ */
+export function isMain(metaUrl) {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * HTML-escape text for safe insertion into a page.
+ * @param {*} s any value; null/undefined become ""
+ * @returns {string}
+ */
+export function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}

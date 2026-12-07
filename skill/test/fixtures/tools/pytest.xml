@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="1" failures="1" skipped="0" tests="3">
+<testcase classname="test_vat" name="test_vat_rounds" file="test_vat.py" line="10"><failure message="assert 10.01 == 10.0">trace</failure></testcase>
+<testcase classname="test_vat" name="test_vat_zero" file="test_vat.py" line="20"><error message="fixture &apos;org&apos; not found">trace</error></testcase>
+<testcase classname="test_vat" name="test_vat_ok" file="test_vat.py" line="30"/>
+</testsuite></testsuites>

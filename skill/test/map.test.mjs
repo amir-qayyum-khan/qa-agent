@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { validateMap, isMapFresh } from '../bin/map.mjs';
+
+function tempRepo() {
+  const dir = mkdtempSync(join(tmpdir(), 'qa-map-'));
+  const git = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=Ann', '-c', 'user.email=a@a', ...a], { encoding: 'utf8' }).trim();
+  git('init', '-q');
+  writeFileSync(join(dir, 'a.ts'), 'export const a = 1;\n');
+  writeFileSync(join(dir, 'b.py'), 'x = 1\n');
+  git('add', '.');
+  git('commit', '-qm', 'one');
+  return { dir, git };
+}
+
+test('validateMap keeps real files and rejects bad ones with exact reasons', () => {
+  const { dir } = tempRepo();
+  const raw = { files: [
+    { repo: 'app', path: 'a.ts' },
+    { repo: 'app', path: '../../etc/passwd' },
+    { repo: 'app', path: 'missing.ts' },
+    { repo: 'mobile', path: 'a.ts' },
+  ] };
+  const { files, rejected } = validateMap(raw, { repos: { app: { path: dir } } });
+  assert.deepEqual(files, [{ repo: 'app', path: 'a.ts', lang: 'ts', bytes: 20 }]);
+  assert.deepEqual(rejected.map((r) => r.reason), ['outside repo', 'not found', 'unknown repo']);
+});
+
+test('validateMap turns an absolute path inside the repo into a relative one', () => {
+  const { dir } = tempRepo();
+  const { files } = validateMap({ files: [{ repo: 'app', path: join(dir, 'b.py') }] }, { repos: { app: { path: dir } } });
+  assert.deepEqual(files, [{ repo: 'app', path: 'b.py', lang: 'py', bytes: 6 }]);
+});
+
+test('isMapFresh is true until a commit touches a mapped file', async () => {
+  const { dir, git } = tempRepo();
+  const cfg = { repos: { app: { path: dir } } };
+  const cache = join(dir, 'cached.map.json');
+  writeFileSync(cache, JSON.stringify({ files: [{ repo: 'app', path: 'a.ts' }], heads: { app: git('log', '-1', '--format=%H', '--', 'a.ts') } }));
+  assert.equal(await isMapFresh(cache, cfg), true);
+
+  writeFileSync(join(dir, 'b.py'), 'x = 2\n');
+  git('commit', '-qam', 'unrelated');
+  assert.equal(await isMapFresh(cache, cfg), true);
+
+  writeFileSync(join(dir, 'a.ts'), 'export const a = 2;\n');
+  git('commit', '-qam', 'touch mapped');
+  assert.equal(await isMapFresh(cache, cfg), false);
+});
+
+test('isMapFresh is false when there is no cached map', async () => {
+  assert.equal(await isMapFresh('/nonexistent/x.map.json', { repos: {} }), false);
+});
+
+test('validateMap keeps a file symbols list and drops non-string entries', () => {
+  const { dir } = tempRepo();
+  const { files } = validateMap({ files: [{ repo: 'app', path: 'a.ts', symbols: ['.editPLDiv()', 7, 'savePl'] }] }, { repos: { app: { path: dir } } });
+  assert.deepEqual(files[0].symbols, ['.editPLDiv()', 'savePl']);
+});
+
+test('validateMap keeps only unit tests that exist and rejects invented or flag-like ones', () => {
+  const { dir } = tempRepo();
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { 'test:a': 'ng test' } }));
+  writeFileSync(join(dir, 'test_b.py'), 'def test_x(): pass\n');
+  const raw = { files: [], unitTests: { app: ['test:a', 'test:nope', '-p x', 'test_b.py', '../x.py'], mobile: ['t'] } };
+  const { unitTests, rejected } = validateMap(raw, { repos: { app: { path: dir } } });
+  assert.deepEqual(unitTests, { app: ['test:a', 'test_b.py'] });
+  assert.deepEqual(rejected.map((r) => [r.path, r.reason]), [['test:nope', 'unknown test'], ['-p x', 'unknown test'], ['../x.py', 'unknown test'], ['t', 'unknown repo']]);
+});

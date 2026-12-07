@@ -1,0 +1,63 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { checkUrl, graphState, ensureEnvE2e } from '../bin/preflight.mjs';
+
+test('checkUrl is true when anything answers', async () => {
+  const srv = createServer((_, res) => res.writeHead(404).end()).listen(0);
+  await new Promise((r) => srv.once('listening', r));
+  try {
+    assert.equal(await checkUrl(`http://127.0.0.1:${srv.address().port}/`), true);
+  } finally { srv.close(); }
+});
+
+test('checkUrl is false on a closed port', async () => {
+  assert.equal(await checkUrl('http://127.0.0.1:1/', 500), false);
+});
+
+function tempRepo() {
+  const dir = mkdtempSync(join(tmpdir(), 'qa-pf-'));
+  const git = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' }).trim();
+  git('init', '-q');
+  writeFileSync(join(dir, 'a.txt'), '1');
+  git('add', '.');
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+  return { dir, head: git('rev-parse', 'HEAD') };
+}
+
+test('graphState is stale when the graph was built at another commit', async () => {
+  const { dir } = tempRepo();
+  mkdirSync(join(dir, 'g'));
+  writeFileSync(join(dir, 'g/graph.json'), JSON.stringify({ built_at_commit: 'deadbeef' }));
+  assert.equal((await graphState(dir, 'g/graph.json')).stale, true);
+});
+
+test('graphState is fresh when the graph matches HEAD', async () => {
+  const { dir, head } = tempRepo();
+  mkdirSync(join(dir, 'g'));
+  writeFileSync(join(dir, 'g/graph.json'), JSON.stringify({ built_at_commit: head }));
+  assert.deepEqual(await graphState(dir, 'g/graph.json'), { builtAt: head, head, stale: false });
+});
+
+test('graphState is stale when the graph file is missing', async () => {
+  const { dir } = tempRepo();
+  assert.equal((await graphState(dir, 'nope.json')).stale, true);
+});
+
+test('ensureEnvE2e copies the example when the env file is missing', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qa-env-'));
+  writeFileSync(join(dir, '.env.e2e.example'), 'E2E_ORG_ID=426\n');
+  assert.equal(ensureEnvE2e(dir, '.env.e2e', '.env.e2e.example'), 'created');
+  assert.equal(readFileSync(join(dir, '.env.e2e'), 'utf8'), 'E2E_ORG_ID=426\n');
+  assert.equal(ensureEnvE2e(dir, '.env.e2e', '.env.e2e.example'), 'present');
+});
+
+test('ensureEnvE2e reports a missing example', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qa-env-'));
+  assert.equal(ensureEnvE2e(dir, '.env.e2e', '.env.e2e.example'), 'missing-example');
+  assert.equal(existsSync(join(dir, '.env.e2e')), false);
+});

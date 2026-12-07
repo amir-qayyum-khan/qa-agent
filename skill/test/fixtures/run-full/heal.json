@@ -1,0 +1,1 @@
+[{"spec":"specs/forecasts/wt-cb.spec.ts","testTitle":"CB = OB + movements","attempt":1,"outcome":"app-bug","note":"closing balance off by 10"}]

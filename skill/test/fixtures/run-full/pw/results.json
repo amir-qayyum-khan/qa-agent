@@ -1,0 +1,4 @@
+{"stats":{"expected":1,"unexpected":1,"flaky":0,"skipped":0,"duration":4200},
+ "suites":[{"title":"specs/forecasts/wt-pp.spec.ts","file":"specs/forecasts/wt-pp.spec.ts","specs":[],"suites":[{"title":"working tab","specs":[
+  {"title":"PP toggles to MJ","file":"specs/forecasts/wt-pp.spec.ts","line":5,"tests":[{"status":"expected","results":[{"status":"passed","duration":2100,"attachments":[{"name":"after toggle","contentType":"image/png","path":"__RUN__/pw/artifacts/wt-pp/step-1.png"}]}]}]},
+  {"title":"CB = OB + movements","file":"specs/forecasts/wt-cb.spec.ts","line":9,"tests":[{"status":"unexpected","results":[{"status":"failed","duration":2100,"error":{"message":"Expected 100 & got <b>90</b>"},"attachments":[{"name":"shot","contentType":"image/png","body":"iVBORw0KGgo="}]}]}]}]}]}]}
