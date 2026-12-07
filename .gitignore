@@ -7,3 +7,4 @@ node_modules/
 *.log
 projects/*/
 !projects/example/
+dist/

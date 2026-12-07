@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="46%" r="55%">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </radialGradient>
+    <linearGradient id="badgeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed dark slate background -->
+  <rect width="512" height="512" fill="url(#bgGlow)"/>
+
+  <!-- Subtle back card layer for depth -->
+  <rect x="92" y="96" width="256" height="328" rx="28" fill="#1E293B" stroke="#334155" stroke-width="4"/>
+
+  <!-- Main report document -->
+  <rect x="112" y="76" width="256" height="328" rx="28" fill="#F8FAFC"/>
+
+  <!-- Cyan header bar + emerald status pill -->
+  <rect x="148" y="122" width="122" height="20" rx="10" fill="#38BDF8"/>
+  <rect x="284" y="122" width="48" height="20" rx="10" fill="#10B981"/>
+
+  <!-- Report body lines -->
+  <rect x="148" y="176" width="184" height="16" rx="8" fill="#CBD5E1"/>
+  <rect x="148" y="212" width="152" height="16" rx="8" fill="#CBD5E1"/>
+  <rect x="148" y="248" width="176" height="16" rx="8" fill="#94A3B8"/>
+  <rect x="148" y="284" width="118" height="16" rx="8" fill="#CBD5E1"/>
+  <rect x="148" y="320" width="94" height="16" rx="8" fill="#CBD5E1"/>
+
+  <!-- Overlapping emerald-mint checkmark badge with dark slate cutout ring -->
+  <circle cx="346" cy="356" r="76" fill="url(#badgeGrad)" stroke="#0F172A" stroke-width="14"/>
+  <path d="M312 358 L336 382 L384 330" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

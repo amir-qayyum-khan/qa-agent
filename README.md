@@ -106,6 +106,10 @@ Tips:
 
 Create `projects/<name>/qa.config.json` by copying `projects/example/qa.config.json`: set `root`, `repos`, `app` URLs and `startCommands`, `e2e` folder/CLI/env files, `checks`, `unit` / `mutation` / `coverage` runners, `load` limits for `local` and `stage`, and `features` with aliases, `catalog`, and `specDir`.
 
+## Standalone skills
+
+- **[`qa-report`](packages/qa-report/SKILL.md)** — Zero-dependency plain-language code & domain-rule reviewer maintained here as the single source of truth for direct install or marketplace packaging. Build the `.zip` with `node scripts/pack-skill.mjs qa-report`.
+
 ## Develop
 
 ```bash
