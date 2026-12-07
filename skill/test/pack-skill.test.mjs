@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { packSkill, parseFrontmatter, validateSkillDir } from '../../scripts/pack-skill.mjs';
+import { packSkill, parseFrontmatter, readZipEntries, validateSkillDir } from '../../scripts/pack-skill.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -117,11 +117,15 @@ test('packSkill creates zip with SKILL.md at root and omits LISTING.md and logo.
 
   assert.equal(packed.outZipPath, zipPath);
   assert.ok(packed.bytes > 0);
-  const entries = execFileSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' })
-    .trim()
-    .split('\n')
-    .sort();
-  assert.deepEqual(entries, ['SKILL.md', 'references/guide.md']);
+  assert.deepEqual(readZipEntries(zipPath), ['SKILL.md', 'references/guide.md']);
+  if (spawnSync('unzip', ['-v']).status === 0) {
+    execFileSync('unzip', ['-t', zipPath]);
+    const entries = execFileSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' })
+      .trim()
+      .split('\n')
+      .sort();
+    assert.deepEqual(entries, ['SKILL.md', 'references/guide.md']);
+  }
 });
 
 test('validateSkillDir passes on packages/qa-report', () => {
