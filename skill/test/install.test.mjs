@@ -1,0 +1,60 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { installQa } from '../../install.mjs';
+
+function makeFixtureRepo() {
+  const repo = mkdtempSync(join(tmpdir(), 'qa-inst-repo-'));
+  mkdirSync(join(repo, 'skill'), { recursive: true });
+  mkdirSync(join(repo, 'agents'), { recursive: true });
+  writeFileSync(join(repo, 'skill', 'SKILL.md'), '# qa\n');
+  writeFileSync(join(repo, 'agents', 'qa-review.md'), '# review\n');
+  writeFileSync(join(repo, 'agents', 'qa-plain.md'), '# plain\n');
+  writeFileSync(join(repo, 'agents', 'other.md'), '# ignore\n');
+  return repo;
+}
+
+test('installQa symlinks skill and qa-*.md agents on POSIX and replaces stale links safely', () => {
+  const repo = makeFixtureRepo();
+  const home = mkdtempSync(join(tmpdir(), 'qa-inst-home-'));
+  mkdirSync(join(home, '.claude', 'skills'), { recursive: true });
+  mkdirSync(join(home, '.claude', 'agents'), { recursive: true });
+  // Stale/broken symlinks pointing at an old mount
+  symlinkSync('/nonexistent/old/skill', join(home, '.claude', 'skills', 'qa'));
+  symlinkSync('/nonexistent/old/qa-review.md', join(home, '.claude', 'agents', 'qa-review.md'));
+
+  const res = installQa({ repoRoot: repo, homeDir: home, platform: 'linux' });
+
+  assert.equal(res.skillDest, join(home, '.claude', 'skills', 'qa'));
+  assert.equal(lstatSync(res.skillDest).isSymbolicLink(), true);
+  assert.equal(readlinkSync(res.skillDest), join(repo, 'skill'));
+  assert.deepEqual(res.linkedAgents.sort(), ['qa-plain.md', 'qa-review.md']);
+  assert.deepEqual(res.copiedAgents, []);
+  assert.equal(readlinkSync(join(home, '.claude', 'agents', 'qa-review.md')), join(repo, 'agents', 'qa-review.md'));
+  assert.equal(existsSync(join(home, '.claude', 'agents', 'other.md')), false);
+});
+
+test('installQa uses directory junction on win32 and falls back to copy on EPERM for agent files', () => {
+  const repo = makeFixtureRepo();
+  const home = mkdtempSync(join(tmpdir(), 'qa-inst-win-'));
+  const calls = [];
+  const fakeLink = (src, dest, type) => {
+    calls.push({ src, dest, type });
+    if (type === 'file') {
+      const err = new Error('operation not permitted');
+      err.code = 'EPERM';
+      throw err;
+    }
+    symlinkSync(src, dest);
+  };
+
+  const res = installQa({ repoRoot: repo, homeDir: home, platform: 'win32', linkFile: fakeLink });
+
+  assert.equal(calls[0].type, 'junction');
+  assert.equal(calls[0].dest, join(home, '.claude', 'skills', 'qa'));
+  assert.deepEqual(res.linkedAgents, []);
+  assert.deepEqual(res.copiedAgents.sort(), ['qa-plain.md', 'qa-review.md']);
+  assert.equal(readFileSync(join(home, '.claude', 'agents', 'qa-review.md'), 'utf8'), '# review\n');
+});
