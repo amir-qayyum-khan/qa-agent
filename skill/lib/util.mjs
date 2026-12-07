@@ -1,7 +1,7 @@
 // Shared helpers for every qa-agent script. Node built-ins only.
-import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, realpathSync, statSync } from 'node:fs';
+import { delimiter, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Absolute path of the qa-agent repo root. */
@@ -66,14 +66,42 @@ export function loadConfig(project) {
 }
 
 /**
+ * Convert Windows backslashes to POSIX forward slashes.
+ * @param {string} p
+ * @returns {string}
+ */
+export function toPosix(p) {
+  return String(p).replaceAll('\\', '/');
+}
+
+/**
+ * Strip a repo root prefix from a file path, returning a clean POSIX relative path.
+ * @param {string} filePath
+ * @param {string} repoPath
+ * @param {string} [platform]
+ * @returns {string}
+ */
+export function stripRepoPrefix(filePath, repoPath, platform = process.platform) {
+  const f = toPosix(filePath);
+  const r = toPosix(repoPath).replace(/\/+$/, '');
+  const match = platform === 'win32'
+    ? f.toLowerCase().startsWith(`${r.toLowerCase()}/`)
+    : f.startsWith(`${r}/`);
+  const stripped = match ? f.slice(r.length + 1) : f;
+  return stripped.replace(/^\.\//, '');
+}
+
+/**
  * Find the project whose root or any repo path contains cwd.
  * @param {string} cwd directory the user ran /qa from
  * @returns {string} project name
  * @throws {Error} "No qa project for <cwd>"
  */
 export function resolveProject(cwd) {
-  const dir = resolve(cwd);
-  const inside = (base) => dir === base || dir.startsWith(base + sep);
+  const win = process.platform === 'win32';
+  const norm = (p) => { const r = resolve(p); return win ? r.toLowerCase() : r; };
+  const dir = norm(cwd);
+  const inside = (base) => { const b = norm(base); return dir === b || dir.startsWith(b + sep); };
   for (const name of readdirSync(projectsDir())) {
     let cfg;
     try { cfg = loadConfig(name); } catch { continue; }
@@ -82,8 +110,40 @@ export function resolveProject(cwd) {
   throw new Error(`No qa project for ${cwd}`);
 }
 
+function isFile(p) {
+  try { return statSync(p).isFile(); } catch { return false; }
+}
+
 /**
- * Run a command without a shell. Never throws.
+ * Resolve binary and spawn options across POSIX and Windows (.cmd/.bat shims).
+ * @param {string[]} cmd
+ * @param {{platform?:string, env?:Record<string,string>}} [opts]
+ * @returns {{bin:string, args:string[], shell:boolean, detached:boolean}}
+ */
+export function buildSpawnSpec(cmd, { platform = process.platform, env = process.env } = {}) {
+  const [rawBin, ...args] = cmd;
+  if (platform !== 'win32') return { bin: rawBin, args, shell: false, detached: true };
+
+  let resolved = rawBin;
+  const hasPathSep = rawBin.includes('/') || rawBin.includes('\\');
+  const hasExt = extname(rawBin) !== '';
+  const pathExts = (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
+  const candidates = hasExt ? [rawBin] : [rawBin, ...pathExts.map((e) => rawBin + e.toLowerCase()), ...pathExts.map((e) => rawBin + e)];
+
+  if (hasPathSep) {
+    resolved = candidates.find(isFile) ?? rawBin;
+  } else {
+    const dirs = (env.PATH || env.Path || '').split(delimiter).filter(Boolean);
+    for (const d of dirs) {
+      const hit = candidates.map((c) => join(d, c)).find(isFile);
+      if (hit) { resolved = hit; break; }
+    }
+  }
+  return { bin: resolved, args, shell: /\.(cmd|bat)$/i.test(resolved), detached: false };
+}
+
+/**
+ * Run a command cleanly across POSIX and Windows. Never throws.
  * @param {string[]} cmd binary followed by its arguments
  * @param {{cwd?:string, timeoutMs?:number, env?:Record<string,string>}} [opts]
  * @returns {Promise<{code:number|null, stdout:string, stderr:string, timedOut:boolean, spawnError?:string}>}
@@ -92,12 +152,19 @@ export function runCmd(cmd, { cwd, timeoutMs = 600000, env } = {}) {
   return new Promise((done) => {
     let stdout = '', stderr = '', timedOut = false, settled = false;
     const finish = (r) => { if (!settled) { settled = true; clearTimeout(timer); done(r); } };
-    // detached: the child leads its own process group, so a timeout can kill grandchildren too
+    const mergedEnv = { ...process.env, ...env };
+    const spec = buildSpawnSpec(cmd, { env: mergedEnv });
+    // detached on POSIX: the child leads its own process group, so a timeout can kill grandchildren too
     // (npm → ng → karma → Chrome would otherwise keep stdout open and the call would never end).
-    const child = spawn(cmd[0], cmd.slice(1), { cwd, env: { ...process.env, ...env }, detached: true });
+    const child = spawn(spec.bin, spec.args, { cwd, env: mergedEnv, detached: spec.detached, shell: spec.shell });
     const timer = setTimeout(() => {
       timedOut = true;
-      try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+      if (process.platform === 'win32') {
+        if (child.pid) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+        try { child.kill('SIGKILL'); } catch { /* ignore */ }
+      } else {
+        try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+      }
       finish({ code: null, stdout, stderr, timedOut });
     }, timeoutMs);
     child.stdout.on('data', (d) => { stdout += d; });

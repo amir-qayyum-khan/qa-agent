@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadConfig, resolveProject, esc, runCmd } from '../lib/util.mjs';
+import { loadConfig, resolveProject, esc, runCmd, toPosix, stripRepoPrefix, buildSpawnSpec } from '../lib/util.mjs';
 
 const FIXTURE_PROJECTS = fileURLToPath(new URL('./fixtures/projects', import.meta.url));
 
@@ -81,7 +81,7 @@ test('runCmd reports a missing binary instead of throwing', async () => {
 });
 
 test('runCmd kills a command that runs past its timeout', async () => {
-  const r = await runCmd(['sleep', '5'], { timeoutMs: 200 });
+  const r = await runCmd([process.execPath, '-e', 'setTimeout(() => {}, 5000)'], { timeoutMs: 200 });
   assert.equal(r.timedOut, true);
 });
 
@@ -92,7 +92,38 @@ test('isMain is false for a module imported by a test', async () => {
 
 test('runCmd timeout also stops grandchildren that hold the output open', async () => {
   const t0 = Date.now();
-  const r = await runCmd(['sh', '-c', 'sleep 6 | cat'], { timeoutMs: 300 });
+  const script = 'const { spawn } = require("child_process"); spawn(process.execPath, ["-e", "setTimeout(()=>{}, 6000)"], { stdio: "inherit" }); setTimeout(()=>{}, 6000);';
+  const r = await runCmd([process.execPath, '-e', script], { timeoutMs: 300 });
   assert.equal(r.timedOut, true);
   assert.ok(Date.now() - t0 < 3000, `took ${Date.now() - t0} ms`);
+});
+
+test('toPosix and stripRepoPrefix normalize slashes and handle Windows drive case', () => {
+  assert.equal(toPosix('src\\app\\foo.ts'), 'src/app/foo.ts');
+  assert.equal(stripRepoPrefix('/repo/src/a.ts', '/repo', 'linux'), 'src/a.ts');
+  assert.equal(stripRepoPrefix('./src/a.ts', '/repo', 'linux'), 'src/a.ts');
+  assert.equal(stripRepoPrefix('c:\\Repo\\src\\a.ts', 'C:\\repo', 'win32'), 'src/a.ts');
+  assert.equal(stripRepoPrefix('D:\\Other\\src\\a.ts', 'C:\\repo', 'win32'), 'D:/Other/src/a.ts');
+});
+
+test('buildSpawnSpec resolves .cmd/.bat shims on win32 and keeps shell false on POSIX', () => {
+  const posix = buildSpawnSpec(['npx', 'playwright', 'test'], { platform: 'linux' });
+  assert.deepEqual(posix, { bin: 'npx', args: ['playwright', 'test'], shell: false, detached: true });
+
+  const binDir = mkdtempSync(join(tmpdir(), 'qa-winbin-'));
+  writeFileSync(join(binDir, 'npx.cmd'), '@echo off\r\n');
+  writeFileSync(join(binDir, 'git.exe'), '');
+
+  const env = { PATH: binDir, PATHEXT: '.COM;.EXE;.BAT;.CMD' };
+  const cmdSpec = buildSpawnSpec(['npx', 'eslint'], { platform: 'win32', env });
+  assert.equal(cmdSpec.bin, join(binDir, 'npx.cmd'));
+  assert.deepEqual(cmdSpec.args, ['eslint']);
+  assert.equal(cmdSpec.shell, true);
+  assert.equal(cmdSpec.detached, false);
+
+  const exeSpec = buildSpawnSpec(['git', 'status'], { platform: 'win32', env });
+  assert.equal(exeSpec.bin, join(binDir, 'git.exe'));
+  assert.deepEqual(exeSpec.args, ['status']);
+  assert.equal(exeSpec.shell, false);
+  assert.equal(exeSpec.detached, false);
 });
