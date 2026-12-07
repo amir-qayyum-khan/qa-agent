@@ -15,9 +15,9 @@ It maps the feature, runs lint/security tools and unit tests, writes test cases 
    ```bash
    git clone https://github.com/amir-qayyum-khan/qa-agent.git
    cd qa-agent
-   bash install.sh          # links skill/ → ~/.claude/skills/qa and agents/qa-*.md → ~/.claude/agents/
+   node install.mjs         # Linux, macOS, and Windows (bash install.sh also wraps this)
    ```
-   Restart Claude Code once so it picks up the skill and agents. Edits in this repo are live after that.
+   Restart Claude Code once so it picks up the skill and agents. On Linux/macOS (and Windows with Developer Mode), edits in this repo are live via symlinks/junctions; otherwise re-run `node install.mjs` after pulling updates to refresh copied agent files.
 
 2. **Add your project config** (see [projects/example/qa.config.json](projects/example/qa.config.json)):
    ```bash
@@ -33,7 +33,9 @@ It maps the feature, runs lint/security tools and unit tests, writes test cases 
 
 ## Requirements & Platform Support
 
-- **Platform:** **Linux** currently (`install.sh` uses bash + symlinks; `mutation.mjs` uses `bash` + `tar`; `load.mjs` uses `process.getuid()` and Docker `--network host`).
+- **Platform:** **Linux, macOS, and Windows** (zero `bash`/`tar` dependencies).
+  - *macOS / Windows Docker Desktop:* local k6 load tests automatically map `127.0.0.1` / `localhost` to `host.docker.internal`.
+  - *macOS / Windows Karma:* update `CHROME_BIN` in your `qa.config.json` to your local Chrome path (e.g., `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` on macOS, or `C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe` on Windows).
 - **Core:** Claude Code, Node.js 24+, `git`.
 - **Optional (enabled per step):**
   - `graphify` on `PATH` — code graph queries (`qa-scout`) and method-level chunking (`chunks.mjs`)

@@ -17,7 +17,7 @@ You are the orchestrator. Scripts and subagents do the work; you pass **file pat
 - `--target stage`: before any load runs, show the `load.mjs --plan` output and ask the user for an explicit yes. No yes → skip load.
 - Any destructive data step (e.g. `reset_e2e_org`) only after asking the user.
 
-`Q=~/.claude/skills/qa/bin` in every command below.
+`Q=~/.claude/skills/qa/bin` in every command below (on Windows PowerShell: `$Q="$env:USERPROFILE\.claude\skills\qa\bin"`).
 
 ## `--only`
 Default is everything. With `--only`, run step 1–3 and 7–9 always, plus: `quality` → step 4 checks; `tests` → step 4 cases + step 5 Playwright; `load` → step 5 load; `manual` → step 4 cases + step 5 Film; `review` → step 6.
