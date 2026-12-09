@@ -43,6 +43,7 @@ test('startRun creates the run folder and run.json for the sample project', asyn
     assert.deepEqual(run.flags, ['--only', 'quality']);
     assert.ok(existsSync(join(r.runDir, 'run.json')));
     assert.equal(r.mapFresh, false);
+    assert.ok(r.qaRoot && existsSync(join(r.qaRoot, 'skill', 'bin', 'start.mjs')));
   } finally {
     delete process.env.QA_PROJECTS_DIR;
   }

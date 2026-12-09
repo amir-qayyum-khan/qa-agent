@@ -2,7 +2,7 @@
 // Usage: node preflight.mjs <runDir>   (always exits 0)
 import { copyFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadConfig, runCmd, readJson, writeJson, isMain } from '../lib/util.mjs';
+import { loadConfig, runCmd, readJson, writeJson, isMain, resolveBin } from '../lib/util.mjs';
 
 /**
  * Check whether a server answers at url. Any HTTP status counts as up.
@@ -47,6 +47,19 @@ export function ensureEnvE2e(dir, envFile, envExample) {
 }
 
 /**
+ * Check whether video recording tools are available on PATH.
+ * @param {{platform?:string, env?:Record<string,string>}} [opts]
+ * @returns {{agentBrowser:boolean, ffmpeg:boolean, ffprobe:boolean}}
+ */
+export function checkVideoTools(opts = {}) {
+  return {
+    agentBrowser: Boolean(resolveBin('agent-browser', opts)),
+    ffmpeg: Boolean(resolveBin('ffmpeg', opts)),
+    ffprobe: Boolean(resolveBin('ffprobe', opts)),
+  };
+}
+
+/**
  * Run every preflight check for the run's project and write <runDir>/preflight.json.
  * @param {string} runDir run directory holding run.json
  * @returns {Promise<object>} the preflight result
@@ -61,6 +74,7 @@ export async function preflight(runDir) {
     frontend: { url: cfg.app.frontendUrl, up: frontendUp },
     envE2e: ensureEnvE2e(cfg.e2e.dir, cfg.e2e.envFile, cfg.e2e.envExample),
     graph,
+    tools: checkVideoTools(),
     startCommands: backendUp && frontendUp ? [] : cfg.app.startCommands,
   };
   writeJson(join(runDir, 'preflight.json'), result);
@@ -71,7 +85,11 @@ if (isMain(import.meta.url)) {
   try {
     const r = await preflight(process.argv[2]);
     const stale = Object.entries(r.graph).filter(([, g]) => g.stale).map(([n]) => n);
-    console.log(`backend ${r.backend.up ? 'up' : 'DOWN'} · frontend ${r.frontend.up ? 'up' : 'DOWN'} · .env.e2e ${r.envE2e} · stale graphs: ${stale.join(',') || 'none'}`);
+    const missingTools = [['agentBrowser', 'agent-browser'], ['ffmpeg', 'ffmpeg'], ['ffprobe', 'ffprobe']]
+      .filter(([k]) => !r.tools?.[k])
+      .map(([, label]) => label);
+    const toolsNote = missingTools.length ? ` · missing video tools: ${missingTools.join(',')}` : '';
+    console.log(`backend ${r.backend.up ? 'up' : 'DOWN'} · frontend ${r.frontend.up ? 'up' : 'DOWN'} · .env.e2e ${r.envE2e} · stale graphs: ${stale.join(',') || 'none'}${toolsNote}`);
   } catch (e) {
     console.log(`preflight error: ${e.message}`);
   }

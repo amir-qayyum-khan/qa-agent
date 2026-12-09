@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installQa } from '../../install.mjs';
+import { installQa, SUPPORTED_CLIENTS } from '../../install.mjs';
 
 function makeFixtureRepo() {
   const repo = mkdtempSync(join(tmpdir(), 'qa-inst-repo-'));
@@ -57,4 +57,33 @@ test('installQa uses directory junction on win32 and falls back to copy on EPERM
   assert.deepEqual(res.linkedAgents, []);
   assert.deepEqual(res.copiedAgents.sort(), ['qa-plain.md', 'qa-review.md']);
   assert.equal(readFileSync(join(home, '.claude', 'agents', 'qa-review.md'), 'utf8'), '# review\n');
+});
+
+test('installQa installs into Claude, Cursor, and Antigravity by default', () => {
+  assert.deepEqual(SUPPORTED_CLIENTS, ['claude', 'cursor', 'antigravity']);
+  const repo = makeFixtureRepo();
+  const home = mkdtempSync(join(tmpdir(), 'qa-inst-all-'));
+
+  const res = installQa({ repoRoot: repo, homeDir: home, platform: 'linux' });
+
+  assert.deepEqual(res.results.map((r) => r.client), ['claude', 'cursor', 'antigravity']);
+  assert.equal(readlinkSync(join(home, '.claude', 'skills', 'qa')), join(repo, 'skill'));
+  assert.equal(readlinkSync(join(home, '.claude', 'agents', 'qa-review.md')), join(repo, 'agents', 'qa-review.md'));
+  assert.equal(readlinkSync(join(home, '.cursor', 'skills', 'qa')), join(repo, 'skill'));
+  assert.equal(readlinkSync(join(home, '.cursor', 'agents', 'qa-review.md')), join(repo, 'agents', 'qa-review.md'));
+  assert.equal(readlinkSync(join(home, '.gemini', 'config', 'skills', 'qa')), join(repo, 'skill'));
+});
+
+test('installQa supports selecting specific clients and rejects unknown ones', () => {
+  const repo = makeFixtureRepo();
+  const home = mkdtempSync(join(tmpdir(), 'qa-inst-sel-'));
+
+  const res = installQa({ repoRoot: repo, homeDir: home, platform: 'linux', clients: ['cursor', 'antigravity'] });
+
+  assert.deepEqual(res.results.map((r) => r.client), ['cursor', 'antigravity']);
+  assert.equal(existsSync(join(home, '.claude')), false);
+  assert.equal(existsSync(join(home, '.cursor', 'skills', 'qa')), true);
+  assert.equal(existsSync(join(home, '.cursor', 'agents', 'qa-plain.md')), true);
+  assert.equal(existsSync(join(home, '.gemini', 'config', 'skills', 'qa')), true);
+  assert.throws(() => installQa({ repoRoot: repo, homeDir: home, platform: 'linux', clients: ['unknown'] }), /unknown client/i);
 });

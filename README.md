@@ -1,48 +1,84 @@
 # qa-agent
 
-On-demand QA for one feature of a project, from Claude Code:
+On-demand QA for one feature of a project, for **Claude Code**, **Cursor**, and **Antigravity**:
 
 ```text
 /qa <feature> [--cases <path|sheet-url|paste>] [--only quality,tests,load,manual,review]
               [--target local|stage] [--load-writes] [--refresh-map] [--mutation] [--council]
 ```
 
-It maps the feature, runs lint/security tools and unit tests, writes test cases and Playwright specs, runs e2e and a k6 load test, reviews the code chunk by chunk, proves high/medium findings with failing unit tests, and writes a static multi-page HTML report.
+It maps the feature, runs lint/security tools and unit tests, writes test cases and Playwright specs, runs e2e and a k6 load test, **records videos of every Playwright e2e test and captioned walkthrough videos for manual cases**, reviews the code chunk by chunk, proves high/medium findings with failing unit tests, and writes a static multi-page HTML report with all videos embedded.
 
 ## Quickstart
 
-1. **Clone and link** into `~/.claude`:
+1. **Clone and link** into Claude Code (`~/.claude`), Cursor (`~/.cursor`), and Antigravity (`~/.gemini/config/skills/qa`):
    ```bash
    git clone https://github.com/amir-qayyum-khan/qa-agent.git
    cd qa-agent
    node install.mjs         # Linux, macOS, and Windows (bash install.sh also wraps this)
+   # Optional: target specific hosts only
+   node install.mjs --clients claude,cursor,antigravity
    ```
-   Restart Claude Code once so it picks up the skill and agents. On Linux/macOS (and Windows with Developer Mode), edits in this repo are live via symlinks/junctions; otherwise re-run `node install.mjs` after pulling updates to refresh copied agent files.
+   Restart Claude Code / Cursor / Antigravity once so it picks up the skill and agents. On Linux/macOS (and Windows with Developer Mode), edits in this repo are live via symlinks/junctions; otherwise re-run `node install.mjs` after pulling updates to refresh copied agent files.
 
-2. **Add your project config** (see [projects/example/qa.config.json](projects/example/qa.config.json)):
+2. **Check and install video recording prerequisites** (`agent-browser`, `ffmpeg`, `ffprobe`):
+   ```bash
+   node scripts/setup-prereqs.mjs            # Check what is installed
+   node scripts/setup-prereqs.mjs --install  # Install missing video prerequisites
+   ```
+
+3. **Add your project config** (see [projects/example/qa.config.json](projects/example/qa.config.json)):
    ```bash
    mkdir -p projects/my-app
    cp projects/example/qa.config.json projects/my-app/qa.config.json
    ```
    Edit `projects/my-app/qa.config.json` with your local `root`, repo paths, app URLs, e2e paths, checks, and `features`. (`projects/*/` except `projects/example/` is gitignored so local paths and staging URLs stay private.)
 
-3. **Run `/qa`** from your **project root** (not inside a single sub-repo if your project has both frontend and backend), so the agents can read every repo the feature touches:
+4. **Run `/qa`** from your **project root** (not inside a single sub-repo if your project has both frontend and backend), passing a configured feature key or alias from `qa.config.json` (do not pass a raw PR URL instead of a feature name, or the runner will not match a configured feature):
    ```text
    /qa checkout
    ```
 
+## Video Recording
+
+Every full `/qa` run automatically records and embeds videos in the HTML report:
+
+- **Automated Playwright E2E videos:** `pw.mjs` generates a temporary Playwright config that forces `video: 'on'` (default `1280x720`) across both top-level `use` and all `projects[].use` entries, attaching `.webm` recordings to the **Tests** and **Cases** tabs.
+- **Manual walkthrough videos:** `qa-film` + `film.mjs` drive `agent-browser` step by step to record captioned `720p` `.mp4` walkthroughs for manual test cases, embedded in the **Manually tested** and **Cases** tabs. If `ffprobe`/`ffmpeg` are missing, non-empty `.mp4` recordings are still attached unscaled and a notice is shown in the report.
+- **Custom resolution:** Set `"film": { "width": 1920, "height": 1080 }` in `qa.config.json` to override the `1280x720` default.
+
 ## Requirements & Platform Support
 
-- **Platform:** **Linux, macOS, and Windows** (zero `bash`/`tar` dependencies).
+- **Platform:** **Linux, macOS, and Windows 11** (zero `bash`/`tar` dependencies).
   - *macOS / Windows Docker Desktop:* local k6 load tests automatically map `127.0.0.1` / `localhost` to `host.docker.internal`.
   - *macOS / Windows Karma:* update `CHROME_BIN` in your `qa.config.json` to your local Chrome path (e.g., `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` on macOS, or `C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe` on Windows).
-- **Core:** Claude Code, Node.js 24+, `git`.
+- **Core:** Claude Code, Cursor, or Antigravity; Node.js 24+; `git`.
+- **Video recording prerequisites** (auto-installable via `node scripts/setup-prereqs.mjs --install`):
+  - **All platforms (`agent-browser`):**
+    ```bash
+    npm install -g agent-browser && agent-browser install
+    ```
+  - **Windows 11 (`ffmpeg` + `ffprobe`):**
+    ```powershell
+    winget install Gyan.FFmpeg
+    # or: choco install ffmpeg -y
+    # or: scoop install ffmpeg
+    ```
+  - **macOS (`ffmpeg` + `ffprobe`):**
+    ```bash
+    brew install ffmpeg
+    ```
+  - **Linux (`ffmpeg` + `ffprobe`):**
+    ```bash
+    sudo apt-get install -y ffmpeg   # Debian / Ubuntu (or dnf install -y ffmpeg / pacman -S ffmpeg)
+    ```
+  - Restart your IDE/terminal after installing so `PATH` picks up `ffmpeg`, `ffprobe`, and `agent-browser`.
 - **Optional (enabled per step):**
   - `graphify` on `PATH` — code graph queries (`qa-scout`) and method-level chunking (`chunks.mjs`)
   - Docker — `semgrep/semgrep` (SAST) and `grafana/k6` (load tests)
   - `ruff` and `bandit` on `PATH` — Python lint & security checks
-  - Your project's Playwright setup (`e2e/` + `.env.e2e` + `.auth/storageState.json`) — e2e runs & healing
-  - `ffmpeg`, `ffprobe`, and `agent-browser` on `PATH` — captioned 720p walkthrough videos for manual cases
+  - Your project's Playwright setup (`e2e/` + `.env.e2e` + `.auth/storageState.json`) — e2e runs & healing (records `.webm` videos automatically via `pw.mjs`)
+  - `ffmpeg`, `ffprobe`, and `agent-browser` on `PATH` — captioned 720p `.mp4` walkthrough videos for manual cases
   - Python `coverage` (backend coverage) and `openpyxl` (`--cases *.xlsx`)
   - External `review-council` skill — required only when passing `--council`
   - Google Drive MCP connector — required only when passing a Google Sheet URL to `--cases`

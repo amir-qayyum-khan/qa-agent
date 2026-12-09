@@ -5,14 +5,14 @@
 //   node film.mjs caption <session> <text>   show a caption bar on the page being recorded
 //   node film.mjs <runDir> mark <stem> done|partial|failed [step] [note]   record how a case went
 //   node film.mjs <runDir> collect           check every video, scale to the plan's size, write videos/index.json
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { loadConfig, runCmd, readJson, writeJson, isMain, buildSpawnSpec } from '../lib/util.mjs';
+import { loadConfig, runCmd, readJson, writeJson, isMain, buildSpawnSpec, resolveBin } from '../lib/util.mjs';
 
 function runSyncCross(cmd, opts = {}) {
-  const spec = buildSpawnSpec(cmd);
-  return spawnSync(spec.bin, spec.args, { shell: spec.shell, ...opts });
+  const spec = buildSpawnSpec(cmd, { env: opts.env ?? process.env });
+  return spawnSync(spec.bin, spec.args, { shell: spec.shell, windowsVerbatimArguments: spec.windowsVerbatimArguments, ...opts });
 }
 
 const DEFAULTS = { width: 1280, height: 720 };
@@ -24,11 +24,7 @@ const DEFAULTS = { width: 1280, height: 720 };
  * @returns {string} script for `agent-browser eval`
  */
 export function captionJs(text) {
-  return `(() => { let d = document.getElementById('qa-film-caption');
-if (!d) { d = document.createElement('div'); d.id = 'qa-film-caption';
-d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(17,24,39,.9);color:#fff;font:600 18px/1.45 system-ui,sans-serif;padding:12px 20px;pointer-events:none;white-space:pre-line';
-document.body.appendChild(d); }
-d.textContent = ${JSON.stringify(text)}; return 'ok'; })()`;
+  return `(() => { let d = document.getElementById('qa-film-caption'); if (!d) { d = document.createElement('div'); d.id = 'qa-film-caption'; d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(17,24,39,.9);color:#fff;font:600 18px/1.45 system-ui,sans-serif;padding:12px 20px;pointer-events:none;white-space:pre-line'; document.body.appendChild(d); } d.textContent = ${JSON.stringify(text)}; return 'ok'; })()`;
 }
 
 /**
@@ -59,8 +55,8 @@ export function freshState(state, now) {
 }
 
 /** {width, height, duration} of a video, or null when ffprobe cannot read it. */
-function probe(path) {
-  const r = runSyncCross(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', path], { encoding: 'utf8' });
+function probe(path, env = process.env) {
+  const r = runSyncCross(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', path], { encoding: 'utf8', env });
   try {
     const j = JSON.parse(r.stdout);
     const s = j.streams?.[0];
@@ -69,12 +65,12 @@ function probe(path) {
 }
 
 /** Re-encode to `height` (width kept in ratio) in place. Returns the new size, or the old one if ffmpeg fails. */
-function scale(path, height, info) {
+function scale(path, height, info, env = process.env) {
   const tmp = `${path}.scaled.mp4`;
-  const r = runSyncCross(['ffmpeg', '-v', 'error', '-y', '-i', path, '-vf', `scale=-2:${height}`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', tmp]);
+  const r = runSyncCross(['ffmpeg', '-v', 'error', '-y', '-i', path, '-vf', `scale=-2:${height}`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', tmp], { env });
   if (r.status !== 0) { rmSync(tmp, { force: true }); return info; }
   renameSync(tmp, path);
-  return probe(path) ?? info;
+  return probe(path, env) ?? info;
 }
 
 const STATUSES = ['done', 'partial', 'failed'];
@@ -100,9 +96,11 @@ export function markFilm(runDir, stem, status, stoppedAt, note) {
  * @param {string} runDir
  * @returns {{items:{id,status,stoppedAt?,note?,files:{href,width,height,duration}[]}[]}}
  */
-export function collectFilm(runDir) {
+export function collectFilm(runDir, { env = process.env } = {}) {
   const plan = readJson(join(runDir, 'videos', 'plan.json'), { items: [] });
   rmSync(join(runDir, 'videos', '.state.json'), { force: true });
+  const hasFfprobe = Boolean(resolveBin('ffprobe', { env }));
+  const hasFfmpeg = Boolean(resolveBin('ffmpeg', { env }));
   const items = plan.items.map((p) => {
     const stem = basename(p.video, '.mp4');
     const metaPath = join(runDir, 'videos', `${stem}.json`);
@@ -112,15 +110,21 @@ export function collectFilm(runDir) {
     const names = (Array.isArray(meta.files) && meta.files.length ? meta.files : [`${stem}.mp4`, `${stem}-a.mp4`, `${stem}-b.mp4`]).map(String);
     const files = names.filter((n) => n === basename(n) && n.endsWith('.mp4') && existsSync(join(runDir, 'videos', n))).flatMap((n) => {
       const path = join(runDir, 'videos', n);
-      let info = probe(path);
+      if (statSync(path).size === 0) return [];
+      if (!hasFfprobe) {
+        return [{ href: `videos/${n}`, width: plan.width ?? DEFAULTS.width, height: plan.height ?? DEFAULTS.height, duration: null }];
+      }
+      let info = probe(path, env);
       if (!info) return [];
-      if (info.height !== plan.height) info = scale(path, plan.height, info);
+      if (info.height !== plan.height && hasFfmpeg) info = scale(path, plan.height, info, env);
       return [{ href: `videos/${n}`, ...info }];
     });
     const status = !files.length ? 'missing' : STATUSES.includes(meta.status) ? meta.status : 'done';
     return { id: p.id, status, ...(meta.stoppedAt ? { stoppedAt: meta.stoppedAt } : {}), ...(meta.note ? { note: String(meta.note) } : {}), files };
   });
-  const out = { width: plan.width, height: plan.height, items };
+  const missingTools = [!hasFfprobe && 'ffprobe', !hasFfmpeg && 'ffmpeg'].filter(Boolean);
+  const warning = missingTools.length ? `${missingTools.join('/')} not installed — videos attached without probing or scaling` : undefined;
+  const out = { width: plan.width, height: plan.height, items, ...(warning ? { warning } : {}) };
   writeJson(join(runDir, 'videos', 'index.json'), out);
   return out;
 }

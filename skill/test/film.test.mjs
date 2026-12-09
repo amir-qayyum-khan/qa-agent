@@ -11,8 +11,10 @@ const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 
 test('the caption script is valid JavaScript for any step text', () => {
   for (const t of ['Click "Done"', "it's `x`\nnext", '</script><b>', '']) {
-    assert.doesNotThrow(() => new Function(captionJs(t)), t);
-    assert.ok(captionJs(t).includes(JSON.stringify(t)));
+    const js = captionJs(t);
+    assert.doesNotThrow(() => new Function(js), t);
+    assert.ok(js.includes(JSON.stringify(t)));
+    assert.doesNotMatch(js, /[\r\n]/, 'captionJs must be a single line for Windows .cmd/.ps1 safety');
   }
 });
 
@@ -97,4 +99,19 @@ test('collect finds the two browser recordings without a files list', { skip: !h
   for (const f of ['A-a.mp4', 'A-b.mp4']) spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=10', '-t', '1', '-pix_fmt', 'yuv420p', join(dir, 'videos', f)]);
   markFilm(dir, 'A', 'done');
   assert.deepEqual(collectFilm(dir).items[0].files.map((f) => f.href), ['videos/A-a.mp4', 'videos/A-b.mp4']);
+});
+
+test('collect attaches non-empty videos and records a warning when ffprobe/ffmpeg are missing', () => {
+  const dir = filmRun();
+  writeFileSync(join(dir, 'videos', 'A.mp4'), 'fake-mp4-bytes');
+  writeFileSync(join(dir, 'videos', 'B.mp4'), '');
+  markFilm(dir, 'A', 'done');
+  markFilm(dir, 'B', 'done');
+  const res = collectFilm(dir, { env: { PATH: '' } });
+  assert.equal(res.items[0].status, 'done');
+  assert.deepEqual(res.items[0].files, [{ href: 'videos/A.mp4', width: 1280, height: 720, duration: null }]);
+  assert.equal(res.items[1].status, 'missing');
+  assert.deepEqual(res.items[1].files, []);
+  assert.match(res.warning ?? '', /ffprobe|ffmpeg/i);
+  assert.equal(readJson(join(dir, 'videos', 'index.json')).warning, res.warning);
 });

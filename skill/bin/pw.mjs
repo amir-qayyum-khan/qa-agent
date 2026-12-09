@@ -15,9 +15,16 @@ const VIDEO_CONFIG = '.qa-video.playwright.config.ts';
 export function videoConfig(baseFile, { width, height }) {
   return `// Written by /qa for one Playwright run and deleted after it.
 import base from ${JSON.stringify(`./${basename(baseFile).replace(/\.[cm]?[jt]s$/, '')}`)};
+const video = { mode: 'on', size: { width: ${width}, height: ${height} } };
 // Recording a video slows each test down, so the time limit grows by half.
-export default { ...base, timeout: Math.round((base.timeout ?? 30000) * 1.5),
-  use: { ...base.use, video: { mode: 'on', size: { width: ${width}, height: ${height} } } } };
+export default {
+  ...base,
+  timeout: Math.round((base.timeout ?? 30000) * 1.5),
+  use: { ...base.use, video },
+  ...(Array.isArray(base.projects)
+    ? { projects: base.projects.map((p) => ({ ...p, use: { ...p.use, video } })) }
+    : {}),
+};
 `;
 }
 

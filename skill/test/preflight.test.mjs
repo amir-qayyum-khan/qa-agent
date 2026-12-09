@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { checkUrl, graphState, ensureEnvE2e } from '../bin/preflight.mjs';
+import { checkUrl, graphState, ensureEnvE2e, checkVideoTools } from '../bin/preflight.mjs';
 
 test('checkUrl is true when anything answers', async () => {
   const srv = createServer((_, res) => res.writeHead(404).end()).listen(0);
@@ -60,4 +60,16 @@ test('ensureEnvE2e reports a missing example', () => {
   const dir = mkdtempSync(join(tmpdir(), 'qa-env-'));
   assert.equal(ensureEnvE2e(dir, '.env.e2e', '.env.e2e.example'), 'missing-example');
   assert.equal(existsSync(join(dir, '.env.e2e')), false);
+});
+
+test('checkVideoTools detects missing and present video tools across platforms', () => {
+  assert.deepEqual(checkVideoTools({ platform: 'linux', env: { PATH: '' } }), { agentBrowser: false, ffmpeg: false, ffprobe: false });
+
+  const binDir = mkdtempSync(join(tmpdir(), 'qa-tools-'));
+  writeFileSync(join(binDir, 'agent-browser.ps1'), '');
+  writeFileSync(join(binDir, 'ffmpeg.exe'), '');
+  assert.deepEqual(
+    checkVideoTools({ platform: 'win32', env: { PATH: binDir, PATHEXT: '.COM;.EXE;.BAT;.CMD' } }),
+    { agentBrowser: true, ffmpeg: true, ffprobe: false },
+  );
 });

@@ -1,9 +1,9 @@
 // Step 7b: turn the run folder's JSON files into a static, multi-page HTML report.
 // Usage: node report.mjs <runDir>   writes index.html … manual.html and style.css into runDir
 import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readJson, esc, isMain, QA_ROOT } from '../lib/util.mjs';
+import { readJson, esc, isMain, QA_ROOT, toPosix } from '../lib/util.mjs';
 
 const PAGES = [
   ['index', 'Summary'], ['cases', 'Cases'], ['tests', 'Tests'], ['quality', 'Quality'],
@@ -52,6 +52,7 @@ export function loadRun(runDir) {
     cases: objs(r('cases.json', [])), pw: r('pw/results.json'), heal: objs(r('heal.json', [])), load: r('load.json'), findingsFiles: findingFiles.length,
     chunks: r('chunks/index.json'), findings, cost: r('cost.json'), coverage: r('coverage.json'), prove, fill: r('unit/fill.json'), mutation: r('mutation.json'), trend: r('trend.json'),
     council: r('council.json'),
+    filmMeta: r('videos/index.json'),
     film: new Map(objs(r('videos/index.json')?.items).map((v) => [v.id, v])),
   };
 }
@@ -204,19 +205,36 @@ function trendTable(trend) {
 }
 
 /**
+ * Build a safe href for an attachment path, keeping paths inside runDir relative and handling Windows casing.
+ * @param {string} filePath
+ * @param {string} runDir
+ * @param {string} [platform]
+ * @returns {string}
+ */
+export function attachmentHref(filePath, runDir, platform = process.platform) {
+  const p = platform === 'win32' ? win32 : posix;
+  const root = p.resolve(runDir);
+  const abs = p.resolve(filePath);
+  const inside = platform === 'win32'
+    ? abs.toLowerCase().startsWith((root + p.sep).toLowerCase())
+    : abs.startsWith(root + p.sep);
+  if (inside) return `./${p.relative(root, abs).split(p.sep).join('/')}`;
+  if (platform === 'win32') return `file:///${encodeURI(toPosix(abs).replace(/^\/+/, '')).replace(/#/g, '%23').replace(/\?/g, '%3F')}`;
+  return pathToFileURL(abs).href;
+}
+
+/**
  * Give each image/trace attachment an href relative to the run folder; inline bodies are written to shots/.
  * @param {object[]} tests from pwTests
  * @param {string} runDir
  */
 function linkAttachments(tests, runDir) {
   let n = 0;
-  const root = resolve(runDir);
   for (const t of tests) {
     for (const a of t.attachments) {
       if (a.path) {
-        const abs = resolve(a.path);
         // "./" keeps a file named like "javascript:x" from turning into a URL scheme.
-        a.href = abs.startsWith(root + sep) ? `./${relative(root, abs).split(sep).join('/')}` : pathToFileURL(abs).href;
+        a.href = attachmentHref(a.path, runDir);
       } else if (a.body && a.contentType?.startsWith('image/')) {
         mkdirSync(join(runDir, 'shots'), { recursive: true });
         a.href = `./shots/${++n}.png`;
@@ -320,6 +338,14 @@ function pages(d) {
   if (d.preflight?.envE2e === 'missing-example') notices.push('<code>e2e/.env.e2e</code> is missing and there is no example to copy — e2e cannot log in.');
   if (d.preflight?.envE2e === 'created') notices.push('<code>e2e/.env.e2e</code> was created from the example — check its values.');
   if (d.map.rejected?.length) notices.push(`${d.map.rejected.length} mapped path(s) were rejected as invalid.`);
+  const missingVideoTools = d.preflight?.tools
+    ? [['agentBrowser', 'agent-browser'], ['ffmpeg', 'ffmpeg'], ['ffprobe', 'ffprobe']]
+      .filter(([k]) => d.preflight.tools[k] === false)
+      .map(([, label]) => label)
+    : [];
+  if (missingVideoTools.length) {
+    notices.push(`Missing video recording tools (${esc(missingVideoTools.join(', '))}). Install them with <code>node scripts/setup-prereqs.mjs --install</code>.`);
+  }
 
   const index = `
 <p class="verdict v-${v}">Verdict: <strong>${v.toUpperCase()}</strong></p>
@@ -366,7 +392,11 @@ ${trendTable(d.trend)}
       loc(s.path, s.line), esc(s.op), `<code>${esc(s.original.trim())}</code>`, `<code>${esc(s.mutant.trim())}</code>`,
     ]))}`
     : notRun(mu?.reason ?? 'not selected (use --mutation)');
-  const testsPage = `<h2>End-to-end (Playwright)</h2>${e2e}<h2>Unit tests</h2>${unitTable}<h2>Coverage</h2>${covTable}${fillTable}<h2>Mutation (sampled)</h2>${mutation}`;
+  const hasPwVideo = tests.some((t) => t.attachments.some((a) => a.href && a.contentType?.startsWith('video/')));
+  const pwNotice = d.pw && tests.length && !hasPwVideo
+    ? '<p class="notice">No Playwright videos were attached in this run. Run E2E tests via <code>pw.mjs</code> so every test records video.</p>'
+    : '';
+  const testsPage = `<h2>End-to-end (Playwright)</h2>${pwNotice}${e2e}<h2>Unit tests</h2>${unitTable}<h2>Coverage</h2>${covTable}${fillTable}<h2>Mutation (sampled)</h2>${mutation}`;
 
   const toolsNote = d.checks ? '' : notRun(selected(d, 'quality') ? 'checks did not run' : 'not selected (--only)');
   const quality = `<h2>Tools</h2>${toolsNote}${table(['Tool', 'Status', 'Errors', 'Warnings', 'Note'], tools.map((s) => [
@@ -393,7 +423,14 @@ ${table(['Endpoint', 'p50', 'p95', 'p99', 'Errors', 'Req/s', 'Result'], d.load.e
   const issuesPage = (all.length ? filters + table(ISSUE_HEAD, all.map(issueRow), 'issues') : '<p class="muted">None.</p>') + proof;
 
   const manualCases = d.cases.filter((c) => c.type === 'manual');
-  const manual = `${manualCases.length ? `<p class="lead">${manualCases.length} cases to check by hand. Follow the steps in order; after each one, compare the screen with "You should see". Tick a case when it behaves as expected.</p>` + manualCases.map((c) => `<section class="case"><label><input type="checkbox"> <strong>${esc(c.id)}</strong> ${esc(c.title)}</label>
+  const hasManualVideo = manualCases.some((c) => (d.film.get(c.id)?.files ?? []).some((f) => f?.href));
+  const manualNotices = [
+    d.filmMeta?.warning ? `<p class="notice">${esc(d.filmMeta.warning)}</p>` : '',
+    manualCases.length && !hasManualVideo
+      ? `<p class="notice">No manual case recordings were attached (${d.preflight?.tools?.agentBrowser === false ? '<code>agent-browser</code> is not installed on PATH; install it with <code>node scripts/setup-prereqs.mjs --install</code>' : 'the filming step (<code>film.mjs</code> / <code>qa-film</code>) did not run or produced no .mp4 files'}).</p>`
+      : '',
+  ].join('');
+  const manual = `${manualNotices}${manualCases.length ? `<p class="lead">${manualCases.length} cases to check by hand. Follow the steps in order; after each one, compare the screen with "You should see". Tick a case when it behaves as expected.</p>` + manualCases.map((c) => `<section class="case"><label><input type="checkbox"> <strong>${esc(c.id)}</strong> ${esc(c.title)}</label>
 ${setupHtml(c)}<h4>Steps</h4>${stepList(c.steps)}${c.expected ? `<h4>Expected result</h4><p>${esc(c.expected)}</p>` : ''}${filmHtml(d.film.get(c.id))}</section>`).join('') : '<p class="muted">No manual cases.</p>'}
 <h2>Screenshots from automated runs</h2><div class="thumbs">${tests.map((t) => thumbs(t.attachments)).join('') || '<p class="muted">None.</p>'}</div>`;
 

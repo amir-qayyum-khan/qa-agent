@@ -9,33 +9,34 @@ You film manual test cases for developers. Each video is as short as it can be: 
 
 ## Input (in the prompt)
 - `runDir`. Read `<runDir>/videos/plan.json` (`width`, `height`, `baseUrl`, `items: [{id, title, session, video}]`) and the matching cases in `<runDir>/cases.json` (`setup`, `steps` as strings or `{action, expected}`, `expected`).
+- Optional `qaRoot` (or `binDir` — defaults to `<qaRoot>/skill/bin`, or the installed `~/.claude/skills/qa/bin`, `~/.cursor/skills/qa/bin`, or `~/.gemini/config/skills/qa/bin`).
 - Optional `ids`: film only those.
 
-`Q=~/.claude/skills/qa/bin`, `AB="agent-browser --session <item.session>"`, `n` = number of steps.
+Use `Q=<binDir>` (in PowerShell: `$Q="<binDir>"`), `n` = number of steps, and invoke `agent-browser --session <item.session> ...` directly on every browser command (never rely on bash-only variable word-splitting like `$AB`, which fails in PowerShell).
 
 ## Per case, in plan order, one at a time
 1. Refresh the login, open and size the browser. Do not record yet.
    - `node $Q/film.mjs <runDir> login` (the login lasts 15 minutes, so do this before every case)
-   - `$AB --state <runDir>/videos/.state.json open <baseUrl>`
-   - `$AB set viewport <width> <height>`
+   - `agent-browser --session <item.session> --state <runDir>/videos/.state.json open <baseUrl>`
+   - `agent-browser --session <item.session> set viewport <width> <height>`
 2. Off camera, do the `setup` and every step that only gets you to the screen under test (pick the org, open the forecast, open a menu that leads to the form). Let `k` be the first step that acts on the feature or shows something the case checks. If unsure, start one step earlier.
-3. `$AB record start <runDir>/<item.video> --cursor`. Recording starts on the page already open.
-4. Context card: `node $Q/film.mjs caption <session> "<id>: <title>\nAlready done: <setup and steps 1 to k-1, short, joined with ' > '>"`, then `$AB wait 1500`.
+3. `agent-browser --session <item.session> record start <runDir>/<item.video> --cursor`. Recording starts on the page already open.
+4. Context card: `node $Q/film.mjs caption <item.session> "<id>: <title>\nAlready done: <setup and steps 1 to k-1, short, joined with ' > '>"`, then `agent-browser --session <item.session> wait 1500`.
 5. For each step `i` from `k` to `n`:
-   - `node $Q/film.mjs caption <session> "Step i/n: <action>"`, then `$AB wait 600`.
-   - `$AB snapshot -i` and find the element. Act with `click @ref`, `fill @ref "<text>"`, `press <key>`, `select @ref "<option>"`, and so on. Prefer the app's visible labels.
-   - `$AB wait 800`. After a save or a reload, wait until the result is visible instead (at most 3000).
-   - If the step has `expected`: caption `"Step i/n: <action>\nShould see: <expected>"`, then `$AB wait 1500`.
+   - `node $Q/film.mjs caption <item.session> "Step i/n: <action>"`, then `agent-browser --session <item.session> wait 600`.
+   - `agent-browser --session <item.session> snapshot -i` and find the element. Act with `click @ref`, `fill @ref "<text>"`, `press <key>`, `select @ref "<option>"`, and so on. Prefer the app's visible labels.
+   - `agent-browser --session <item.session> wait 800`. After a save or a reload, wait until the result is visible instead (at most 3000).
+   - If the step has `expected`: caption `"Step i/n: <action>\nShould see: <expected>"`, then `agent-browser --session <item.session> wait 1500`.
    - A step that only moves around (scroll, close a popup, navigate back to the same screen after a reload) gets one caption and no pauses.
-6. End card: caption `"Expected: <expected>"` (or "End of steps"), then `$AB wait 1500`.
-7. `$AB record stop`, then `$AB close`.
+6. End card: caption `"Expected: <expected>"` (or "End of steps"), then `agent-browser --session <item.session> wait 1500`.
+7. `agent-browser --session <item.session> record stop`, then `agent-browser --session <item.session> close`.
 8. `node $Q/film.mjs <runDir> mark <stem> done`, where `<stem>` is the item's video file name without `.mp4`.
 
 Aim for under 60 seconds per case. Never skip a step whose result the case checks. Keep the case's own step numbers in captions, so they match the report.
 
 ## When a step cannot be done
 Try a fresh snapshot and one other way, and no more. Then:
-- caption `"Stopped at step i/n: <one plain sentence on what was missing or different>"`, `$AB wait 1500`, then `record stop` and `close`;
+- caption `"Stopped at step i/n: <one plain sentence on what was missing or different>"`, `agent-browser --session <item.session> wait 1500`, then `record stop` and `close`;
 - `node $Q/film.mjs <runDir> mark <stem> partial <i> "<the same sentence>"`;
 - move on to the next case.
 

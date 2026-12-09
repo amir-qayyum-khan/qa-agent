@@ -115,31 +115,82 @@ function isFile(p) {
 }
 
 /**
- * Resolve binary and spawn options across POSIX and Windows (.cmd/.bat shims).
+ * Resolve a binary name or path across POSIX and Windows (.exe/.cmd/.bat/.ps1).
+ * @param {string} name
+ * @param {{platform?:string, env?:Record<string,string>}} [opts]
+ * @returns {string|null}
+ */
+export function resolveBin(name, { platform = process.platform, env = process.env } = {}) {
+  if (!name) return null;
+  const hasPathSep = name.includes('/') || (platform === 'win32' && name.includes('\\'));
+  if (platform !== 'win32') {
+    if (hasPathSep) return isFile(name) ? name : null;
+    const dirs = (env.PATH || '').split(':').filter(Boolean);
+    for (const d of dirs) {
+      const hit = join(d, name);
+      if (isFile(hit)) return hit;
+    }
+    return null;
+  }
+
+  const hasExt = extname(name) !== '';
+  const pathExts = (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
+  const candidates = hasExt
+    ? [name]
+    : [...new Set([name, ...pathExts.map((e) => name + e.toLowerCase()), ...pathExts.map((e) => name + e), `${name}.ps1`, `${name}.PS1`])];
+
+  if (hasPathSep) return candidates.find(isFile) ?? null;
+  const dirs = (env.PATH || env.Path || '').split(';').filter(Boolean);
+  for (const d of dirs) {
+    const hit = candidates.map((c) => join(d, c)).find(isFile);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/**
+ * Quote one argument for Windows `cmd.exe /d /s /c`.
+ * @param {*} arg
+ * @returns {string}
+ */
+export function quoteCmdArg(arg) {
+  const s = String(arg);
+  if (/^[A-Za-z0-9_./:\\-]+$/.test(s)) return s;
+  const quoted = `"${s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`;
+  return quoted.replace(/([()[\]%!^"`<>&|;, *?])/g, '^$1');
+}
+
+/**
+ * Resolve binary and spawn options across POSIX and Windows (.cmd/.bat/.ps1 shims).
  * @param {string[]} cmd
  * @param {{platform?:string, env?:Record<string,string>}} [opts]
- * @returns {{bin:string, args:string[], shell:boolean, detached:boolean}}
+ * @returns {{bin:string, args:string[], shell:boolean, detached:boolean, windowsVerbatimArguments:boolean}}
  */
 export function buildSpawnSpec(cmd, { platform = process.platform, env = process.env } = {}) {
   const [rawBin, ...args] = cmd;
-  if (platform !== 'win32') return { bin: rawBin, args, shell: false, detached: true };
+  if (platform !== 'win32') return { bin: rawBin, args, shell: false, detached: true, windowsVerbatimArguments: false };
 
-  let resolved = rawBin;
-  const hasPathSep = rawBin.includes('/') || rawBin.includes('\\');
-  const hasExt = extname(rawBin) !== '';
-  const pathExts = (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
-  const candidates = hasExt ? [rawBin] : [rawBin, ...pathExts.map((e) => rawBin + e.toLowerCase()), ...pathExts.map((e) => rawBin + e)];
-
-  if (hasPathSep) {
-    resolved = candidates.find(isFile) ?? rawBin;
-  } else {
-    const dirs = (env.PATH || env.Path || '').split(delimiter).filter(Boolean);
-    for (const d of dirs) {
-      const hit = candidates.map((c) => join(d, c)).find(isFile);
-      if (hit) { resolved = hit; break; }
-    }
+  const resolved = resolveBin(rawBin, { platform, env }) ?? rawBin;
+  if (/\.(cmd|bat)$/i.test(resolved)) {
+    const cmdLine = [`"${resolved}"`, ...args.map(quoteCmdArg)].join(' ');
+    return {
+      bin: env.ComSpec || 'cmd.exe',
+      args: ['/d', '/s', '/c', `"${cmdLine}"`],
+      shell: false,
+      detached: false,
+      windowsVerbatimArguments: true,
+    };
   }
-  return { bin: resolved, args, shell: /\.(cmd|bat)$/i.test(resolved), detached: false };
+  if (/\.ps1$/i.test(resolved)) {
+    return {
+      bin: 'powershell.exe',
+      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolved, ...args],
+      shell: false,
+      detached: false,
+      windowsVerbatimArguments: false,
+    };
+  }
+  return { bin: resolved, args, shell: false, detached: false, windowsVerbatimArguments: false };
 }
 
 /**
@@ -156,7 +207,13 @@ export function runCmd(cmd, { cwd, timeoutMs = 600000, env } = {}) {
     const spec = buildSpawnSpec(cmd, { env: mergedEnv });
     // detached on POSIX: the child leads its own process group, so a timeout can kill grandchildren too
     // (npm → ng → karma → Chrome would otherwise keep stdout open and the call would never end).
-    const child = spawn(spec.bin, spec.args, { cwd, env: mergedEnv, detached: spec.detached, shell: spec.shell });
+    const child = spawn(spec.bin, spec.args, {
+      cwd,
+      env: mergedEnv,
+      detached: spec.detached,
+      shell: spec.shell,
+      windowsVerbatimArguments: spec.windowsVerbatimArguments,
+    });
     const timer = setTimeout(() => {
       timedOut = true;
       if (process.platform === 'win32') {

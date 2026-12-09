@@ -17,17 +17,25 @@ You are the orchestrator. Scripts and subagents do the work; you pass **file pat
 - `--target stage`: before any load runs, show the `load.mjs --plan` output and ask the user for an explicit yes. No yes → skip load.
 - Any destructive data step (e.g. `reset_e2e_org`) only after asking the user.
 
-`Q=~/.claude/skills/qa/bin` in every command below (on Windows PowerShell: `$Q="$env:USERPROFILE\.claude\skills\qa\bin"`).
+Script root `$Q` depends on your host (all point to the same `skill/bin` folder):
+- **Claude Code:** `~/.claude/skills/qa/bin` (PowerShell: `$env:USERPROFILE\.claude\skills\qa\bin`)
+- **Cursor:** `~/.cursor/skills/qa/bin` (PowerShell: `$env:USERPROFILE\.cursor\skills\qa\bin`)
+- **Antigravity:** `~/.gemini/config/skills/qa/bin` (PowerShell: `$env:USERPROFILE\.gemini\config\skills\qa\bin`)
+- Step 1 (`start.mjs`) also prints `qaRoot=...`, so `<qaRoot>/skill/bin` and `<qaRoot>/agents/<name>.md` always work on any host.
+
+## Subagent dispatch (Claude Code, Cursor, Antigravity)
+- **Claude Code / Cursor:** dispatch the named subagent (`qa-scout`, `qa-cases`, `qa-film`, `qa-review`, `qa-plain`, `qa-unit`).
+- **Antigravity** (or any host without pre-registered agent names): read `<qaRoot>/agents/<name>.md` and pass its full instructions to a general subagent along with `qaRoot` and the step inputs.
 
 ## `--only`
 Default is everything. With `--only`, run step 1–3 and 7–9 always, plus: `quality` → step 4 checks; `tests` → step 4 cases + step 5 Playwright; `load` → step 5 load; `manual` → step 4 cases + step 5 Film; `review` → step 6.
 
 ## Steps
 
-1. **Start**: `node $Q/start.mjs "$PWD" <all /qa args>`.
-   It prints `runDir=`, `configPath=`, `knowledgePath=`, `feature=`, `mapFresh=`. On `start error: Unknown feature …` show the known features and ask which one.
+1. **Start**: `node $Q/start.mjs "$PWD" <all /qa args>` (PowerShell: `node "$Q\start.mjs" "$PWD" ...`).
+   It prints `runDir=`, `configPath=`, `knowledgePath=`, `feature=`, `mapFresh=`, `qaRoot=`. On `start error: Unknown feature …` show the known features and ask which one — never skip `start.mjs` or improvise an untracked run folder.
 
-2. **Preflight**: `node $Q/preflight.mjs <runDir>` (one line). If it lists stale graphs, run `graphify <repo path> --update` for each (AST only, no LLM cost). If backend or frontend is DOWN, tell the user the start commands (in `<runDir>/preflight.json`) once and carry on; e2e and load will be "Not run".
+2. **Preflight**: `node $Q/preflight.mjs <runDir>` (one line). If it lists stale graphs, run `graphify <repo path> --update` for each (AST only, no LLM cost). If it reports `missing video tools: ...`, tell the user to run `node <qaRoot>/scripts/setup-prereqs.mjs --install` so walkthrough videos work. If backend or frontend is DOWN, tell the user the start commands (in `<runDir>/preflight.json`) once and carry on; e2e and load will be "Not run".
 
 3. **Map**: if `mapFresh=true`, skip. Otherwise dispatch **qa-scout** with: runDir, configPath, the feature key with its aliases and docs from the config, knowledgePath. Then `node $Q/map.mjs <runDir>`.
 
@@ -45,11 +53,11 @@ Default is everything. With `--only`, run step 1–3 and 7–9 always, plus: `qu
 
 5. **Run** (needs the app up and a usable `e2e/.env.e2e`; skip otherwise):
    - `envE2e` in preflight.json: `present` → go on. `created` → ask the user once whether the copied values (user, password, org ids) are real; no → skip e2e and load. `missing-example` → skip (the report says why).
-   - Playwright: `node $Q/pw.mjs <runDir>` (prints the log's last 3 lines). It runs the feature's specDir with a video of every test (size from `film` in the config, 720p by default) through a temporary config next to the project's, and deletes that config afterwards.
-   - Failures → **qa-cases** `mode: heal` with runDir, configPath, feature. If it fixed anything, rerun `pw.mjs` once (the whole specDir, so results.json stays complete).
+   - **Playwright (always run via `pw.mjs`):** `node $Q/pw.mjs <runDir>` (prints the log's last 3 lines). Never run `npx playwright test` directly — `pw.mjs` generates a temporary config that forces `video: 'on'` across all projects (size from `film` in the config, 720p by default) and writes `pw/results.json` + `pw/run.log`, then deletes the temporary config afterwards.
+   - Failures → **qa-cases** `mode: heal` with runDir, configPath, feature. If it fixed anything, rerun `node $Q/pw.mjs <runDir>` once (the whole specDir, so results.json stays complete).
    - Load: `node $Q/load.mjs <runDir> --plan`. Local → `node $Q/load.mjs <runDir>`. Stage → show the plan, wait for the user's yes, then `node $Q/load.mjs <runDir> --yes`. Never add `--yes` without that yes. The script refuses stage without `--yes` and refuses write endpoints on stage.
 
-   - **Film** (manual cases; needs the app up and `agent-browser` on PATH; after Playwright, never in parallel with it, because both log in): `node $Q/film.mjs <runDir> prepare` (one line; it logs in again and writes `videos/plan.json`). If it planned cases, dispatch **qa-film** with runDir. Then `node $Q/film.mjs <runDir> collect` (one line: done, partial, failed, missing). Videos are 720p by default (`film: {width, height}` in the config to change it).
+   - **Film** (manual cases; needs the app up and `agent-browser` on PATH; after Playwright, never in parallel with it, because both log in): `node $Q/film.mjs <runDir> prepare` (one line; it logs in again and writes `videos/plan.json`). If it planned cases, dispatch **qa-film** with `runDir` and `qaRoot`. Always run `node $Q/film.mjs <runDir> collect` afterwards (one line: done, partial, failed, missing), even if `ffprobe`/`ffmpeg` are absent (unscaled `.mp4` files are still attached). Videos are 720p by default (`film: {width, height}` in the config to change it).
 
 6. **Review**: `node $Q/chunks.mjs <runDir>` prints `Review estimate: N tokens in K chunks` — tell the user this line. Then read the chunk ids from `<runDir>/chunks/index.json` (ids only: `node -e "console.log(require('<runDir>/chunks/index.json').chunks.map(c=>c.id).join(' '))"`) and dispatch **qa-review** for each, **up to 4 per message**, with: `chunkPath=<runDir>/chunks/<id>.txt`, `rulesFiles=` the project rulesFiles (absolute, from the config root), `outPath=<runDir>/findings/<id>.json`.
 

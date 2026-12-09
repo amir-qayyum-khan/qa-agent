@@ -74,7 +74,7 @@ export async function startRun(cwd, argv, { runsRoot = join(QA_ROOT, 'runs'), kn
   const cachedMap = join(knowledgeDir, `${feature}.map.json`);
   const mapFresh = !args.refreshMap && await isMapFresh(cachedMap, cfg);
   if (mapFresh) copyFileSync(cachedMap, join(runDir, 'map.json'));
-  return { project, feature, runDir, configPath: join(QA_ROOT, 'projects', project, 'qa.config.json'), knowledgePath: join(knowledgeDir, `${feature}.md`), mapFresh };
+  return { project, feature, runDir, configPath: join(QA_ROOT, 'projects', project, 'qa.config.json'), knowledgePath: join(knowledgeDir, `${feature}.md`), mapFresh, qaRoot: QA_ROOT };
 }
 
 if (isMain(import.meta.url)) {

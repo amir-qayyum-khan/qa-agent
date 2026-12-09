@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { writeReport, loadRun, verdict, renderPage } from '../bin/report.mjs';
+import { writeReport, loadRun, verdict, renderPage, attachmentHref } from '../bin/report.mjs';
 
 const PAGES = ['index', 'cases', 'tests', 'quality', 'performance', 'issues', 'manual'];
 
@@ -408,4 +408,51 @@ test('the council tab says when no council review ran', () => {
   const dir = fixtureRun('run-full');
   writeReport(dir);
   assert.match(page(dir, 'council'), /Not run/);
+});
+
+test('attachmentHref handles Windows drive-letter casing inside runDir', () => {
+  assert.equal(
+    attachmentHref('C:\\Users\\Me\\run\\pw\\v.webm', 'c:\\Users\\Me\\run', 'win32'),
+    './pw/v.webm',
+  );
+  assert.equal(
+    attachmentHref('D:\\Other\\v.webm', 'c:\\Users\\Me\\run', 'win32'),
+    'file:///D:/Other/v.webm',
+  );
+});
+
+test('missing video tools in preflight show a notice on summary', () => {
+  const dir = fixtureRun('run-full');
+  writeFileSync(join(dir, 'preflight.json'), JSON.stringify({
+    backend: { up: true }, frontend: { up: true }, envE2e: 'present', graph: {}, startCommands: [],
+    tools: { agentBrowser: false, ffmpeg: false, ffprobe: false },
+  }));
+  writeReport(dir);
+  const idx = page(dir, 'index');
+  assert.match(idx, /class="notice"[\s\S]*agent-browser[\s\S]*ffmpeg[\s\S]*ffprobe/);
+  assert.match(idx, /setup-prereqs\.mjs --install/);
+});
+
+test('tests page shows a notice when Playwright ran without any video attachments', () => {
+  const dir = fixtureRun('run-full');
+  writeReport(dir);
+  const t = page(dir, 'tests');
+  assert.match(t, /<p class="notice">No Playwright videos were attached[\s\S]*pw\.mjs/);
+});
+
+test('manual page shows notices when manual recordings or ffprobe/ffmpeg are missing without matching Walkthrough video', () => {
+  const dir = fixtureRun('run-full');
+  writeFileSync(join(dir, 'preflight.json'), JSON.stringify({
+    backend: { up: true }, frontend: { up: true }, envE2e: 'present', graph: {}, startCommands: [],
+    tools: { agentBrowser: false, ffmpeg: false, ffprobe: false },
+  }));
+  mkdirSync(join(dir, 'videos'), { recursive: true });
+  writeFileSync(join(dir, 'videos', 'index.json'), JSON.stringify({
+    width: 1280, height: 720, warning: 'ffprobe/ffmpeg not installed — videos attached without probing or scaling', items: [],
+  }));
+  writeReport(dir);
+  const m = page(dir, 'manual');
+  assert.match(m, /ffprobe\/ffmpeg not installed/);
+  assert.match(m, /<p class="notice">[\s\S]*agent-browser/);
+  assert.doesNotMatch(m, /Walkthrough video/);
 });

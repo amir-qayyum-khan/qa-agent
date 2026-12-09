@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { videoConfig, runPlaywright } from '../bin/pw.mjs';
 
 test('the video config extends the project config and records every test', () => {
@@ -56,4 +57,22 @@ test('a relative run folder still gets the results, not the e2e folder', async (
   const seen = JSON.parse(readFileSync(join(e2e, 'seen.json'), 'utf8'));
   assert.equal(seen.json, join(runDir, 'pw', 'results.json'));
   assert.ok(seen.args.includes(`--output=${join(runDir, 'pw', 'artifacts')}`));
+});
+
+test('the video config overrides video on every entry in base.projects while preserving project use options', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qa-pw-proj-'));
+  writeFileSync(join(dir, 'playwright.config.mjs'), `export default {
+    timeout: 20000,
+    use: { baseURL: 'http://localhost:4200' },
+    projects: [{ name: 'chromium', use: { video: 'retain-on-failure', viewport: { width: 800, height: 600 } } }],
+  };\n`);
+  const generated = videoConfig('playwright.config.mjs', { width: 1280, height: 720 }).replace('./playwright.config', './playwright.config.mjs');
+  const genPath = join(dir, 'qa-video.mjs');
+  writeFileSync(genPath, generated);
+  const { default: merged } = await import(pathToFileURL(genPath).href);
+  assert.equal(merged.timeout, 30000);
+  assert.deepEqual(merged.use.video, { mode: 'on', size: { width: 1280, height: 720 } });
+  assert.equal(merged.use.baseURL, 'http://localhost:4200');
+  assert.deepEqual(merged.projects[0].use.video, { mode: 'on', size: { width: 1280, height: 720 } });
+  assert.deepEqual(merged.projects[0].use.viewport, { width: 800, height: 600 });
 });
