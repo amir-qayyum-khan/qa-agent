@@ -47,7 +47,7 @@ Most AI code reviews dump walls of jargon like *"unconditional assignment in syn
 > - **Fix:** Take this path only when `!items.some(isLineItem)`, or keep a placeholder like `(0)` when clearing and insert new items there.
 
 #### Want Full End-to-End Automated QA?
-**QA Report** is extracted from **qa-skill** (`amir-qayyum-khan/qa-skill`, MIT open source)—an automated feature QA suite that also maps features, runs lint/SAST/coverage, proves findings with failing unit tests, self-heals Playwright E2E specs, and runs k6 load tests.
+**QA Report** is extracted from **qa-skill** (`amir-qayyum-khan/qa-skill`, MIT open source)—an automated feature QA suite for Claude Code, Cursor, and Antigravity that maps features, scaffolds E2E folders (`/qa-init`), runs lint/SAST/coverage, proves findings with failing unit tests, self-heals Playwright E2E specs, records E2E and captioned manual walkthrough videos, runs k6 load tests, and safely manages generated task files (`/qa-files`).
 
 ---
 
