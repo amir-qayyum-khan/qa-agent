@@ -1,58 +1,159 @@
 # qa-agent
 
-On-demand QA for one feature of a project, for **Claude Code**, **Cursor**, and **Antigravity**:
+On-demand QA for one feature of your app, built for **Claude Code**, **Cursor**, and **Antigravity**:
 
 ```text
 /qa <feature> [--cases <path|sheet-url|paste>] [--only quality,tests,load,manual,review]
               [--target local|stage] [--load-writes] [--refresh-map] [--mutation] [--council]
 ```
 
-It maps the feature, runs lint/security tools and unit tests, writes test cases and Playwright specs, runs e2e and a k6 load test, **records videos of every Playwright e2e test and captioned walkthrough videos for manual cases**, reviews the code chunk by chunk, proves high/medium findings with failing unit tests, and writes a static multi-page HTML report with all videos embedded.
+## What `/qa` Does
 
-## Quickstart
+When you run `/qa <feature>`, it walks through your feature end to end and produces a static, multi-page HTML report:
 
-1. **Clone and link** into Claude Code (`~/.claude`), Cursor (`~/.cursor`), and Antigravity (`~/.gemini/config/skills/qa`):
-   ```bash
-   git clone https://github.com/amir-qayyum-khan/qa-agent.git
-   cd qa-agent
-   node install.mjs         # Linux, macOS, and Windows (bash install.sh also wraps this)
-   # Optional: target specific hosts only
-   node install.mjs --clients claude,cursor,antigravity
-   ```
-   Restart Claude Code / Cursor / Antigravity once so it picks up the skill and agents. On Linux/macOS (and Windows with Developer Mode), edits in this repo are live via symlinks/junctions; otherwise re-run `node install.mjs` after pulling updates to refresh copied agent files.
+- **Maps the feature** across your frontend and backend repos.
+- **Runs checks & unit tests** (lint, SAST, coverage, and optional sampled mutation testing).
+- **Writes & runs Playwright E2E tests** and heals broken new specs once automatically.
+- **Records videos** of every Playwright E2E test (`.webm`) and captioned walkthrough videos (`.mp4`) for manual test cases.
+- **Runs a k6 load test** on the feature's endpoints.
+- **Reviews the code** chunk by chunk, proves high/medium findings with failing unit tests, and rewrites findings in plain English.
+- **Leaves your codebase clean:** never edits app code and never commits; any new test files stay uncommitted for you to review with `git diff`.
 
-2. **Check and install video recording prerequisites** (`agent-browser`, `ffmpeg`, `ffprobe`):
-   ```bash
-   node scripts/setup-prereqs.mjs            # Check what is installed
-   node scripts/setup-prereqs.mjs --install  # Install missing video prerequisites
-   ```
+---
 
-3. **Add your project config** (see [projects/example/qa.config.json](projects/example/qa.config.json)):
-   ```bash
-   mkdir -p projects/my-app
-   cp projects/example/qa.config.json projects/my-app/qa.config.json
-   ```
-   Edit `projects/my-app/qa.config.json` with your local `root`, repo paths, app URLs, e2e paths, checks, and `features`. (`projects/*/` except `projects/example/` is gitignored so local paths and staging URLs stay private.)
+## Quickstart (Step by Step)
 
-4. **Run `/qa`** from your **project root** (not inside a single sub-repo if your project has both frontend and backend), passing a configured feature key or alias from `qa.config.json` (do not pass a raw PR URL instead of a feature name, or the runner will not match a configured feature):
-   ```text
-   /qa checkout
-   ```
+### Step 1 — Clone & install the skill
+
+```bash
+git clone https://github.com/amir-qayyum-khan/qa-agent.git
+cd qa-agent
+node install.mjs
+```
+
+- `node install.mjs` (or `bash install.sh`) links the skill and agents into **Claude Code** (`~/.claude`), **Cursor** (`~/.cursor`), and **Antigravity** (`~/.gemini/config/skills/qa`).
+- To target specific IDEs only: `node install.mjs --clients claude,cursor,antigravity`.
+- **Restart Claude Code / Cursor / Antigravity** once so it picks up the skill and agents.
+- On Linux/macOS (and Windows with Developer Mode), edits in this repo apply live through symlinks/junctions. Otherwise, re-run `node install.mjs` after `git pull`.
+
+### Step 2 — Check & install prerequisites
+
+```bash
+node scripts/setup-prereqs.mjs            # Check what is installed
+node scripts/setup-prereqs.mjs --install  # Install missing video tools (agent-browser, ffmpeg, ffprobe)
+```
+
+Restart your IDE or terminal after installing so `PATH` picks up the new tools.
+
+### Step 3 — Create your project config
+
+```bash
+mkdir -p projects/my-app
+cp projects/example/qa.config.json projects/my-app/qa.config.json
+```
+
+Open `projects/my-app/qa.config.json` and update:
+- **`root` & `repos`**: local folder paths for your frontend and/or backend repositories.
+- **`app`**: `backendUrl`, `frontendUrl`, and `startCommands` shown if a server is down.
+- **`e2e`**: path to your Playwright folder, CLI, `.env.e2e`, `storageState`, and E2E rules.
+- **`checks`, `unit`, `coverage`, `mutation`**: your lint, security, and unit test commands.
+- **`load`**: `local` and `stage` API base URLs, VU/duration caps, and `vars` (such as `${E2E_ORG_ID}`).
+- **`features`**: each feature key (for example `checkout`), aliases, `catalog` file, `specDir`, and `docs`.
+
+`projects/*/` (except `projects/example/`) is gitignored so your local paths and staging URLs stay private.
+
+### Step 4 — Set up E2E tests & `.env.e2e`
+
+Make sure your Playwright folder has `.env.e2e` (with valid test credentials and seed IDs) and a `globalSetup` that writes `.auth/storageState.json`. See [E2E Setup, Folder Structure & `.env.e2e`](#e2e-setup-folder-structure--enve2e) below for the exact layout.
+
+### Step 5 — Start your app & run `/qa`
+
+Start your backend and frontend servers, open your **project root** (not a single sub-repo if your project has both frontend and backend), and run `/qa` with a configured feature key or alias from `qa.config.json`:
+
+```text
+/qa checkout
+```
+
+> Always pass a configured feature key or alias (not a raw PR URL), so `start.mjs`, `pw.mjs`, and `film.mjs` match your project config and record videos.
+
+### Step 6 — Open the report & review new tests
+
+- Open `runs/<project>/<feature>/<YYYYMMDD-HHMM>/index.html` directly in any browser (works offline and in dark mode).
+- Run `git status` and `git diff` in your project repos to inspect any new E2E specs, catalog entries, or unit tests before committing them.
+
+---
+
+## E2E Setup, Folder Structure & `.env.e2e`
+
+Playwright E2E tests, load testing, and manual walkthrough filming all share your project's `e2e/` folder configured in `qa.config.json`:
+
+```text
+<root>/frontend/e2e/               ← e2e.dir
+├── playwright.config.ts           ← e2e.config (optional, defaults to playwright.config.ts)
+├── global-setup.ts                ← logs in once and writes storageState
+├── .env.e2e                       ← e2e.envFile (gitignored real test credentials & IDs)
+├── .env.e2e.example               ← e2e.envExample (committed template without secrets)
+├── .auth/
+│   └── storageState.json          ← e2e.storageState (generated by Playwright globalSetup)
+├── CLAUDE.md                      ← e2e.rulesFiles (optional E2E conventions for qa-cases)
+├── fixtures/                      ← shared Playwright fixtures reused by generated specs
+├── catalog/
+│   └── checkout.md                ← features.checkout.catalog (manual & auto test case list)
+└── specs/
+    └── checkout/                  ← features.checkout.specDir (Playwright *.spec.ts files)
+        └── checkout.spec.ts
+```
+
+### `.env.e2e` file format
+
+`.env.e2e` uses standard `KEY=VALUE` lines (`#` comments and blank lines are ignored; surrounding quotes are stripped):
+
+```dotenv
+# Base URL and seeded test account
+E2E_BASE_URL=http://localhost:4200
+E2E_USER_EMAIL=qa-tester@example.com
+E2E_USER_PASSWORD=your-test-password
+
+# Seeded IDs used by E2E specs and k6 load paths (e.g. /orgs/${E2E_ORG_ID}/items/${E2E_ITEM_ID})
+E2E_ORG_ID=426
+E2E_ITEM_ID=101
+```
+
+### How `.env.e2e` works during a `/qa` run
+
+1. **Preflight check (`preflight.mjs`):**
+   - If `e2e/.env.e2e` exists → marked `present`, and E2E + load steps run.
+   - If `.env.e2e` is missing but `.env.e2e.example` exists → copied to `.env.e2e` (`created`) and the agent asks you once whether the copied values are real before running E2E or load.
+   - If both are missing → marked `missing-example`; E2E and load are skipped and shown as **Not run** in the report.
+2. **Expanding `${VAR}` in `qa.config.json`:**
+   - Any `${VAR}` placeholder in `qa.config.json` (such as `"vars": { "org": "${E2E_ORG_ID}" }`) is resolved from `e2e/.env.e2e` first, then process environment variables (or `""` if unset). Secrets never need to be stored in `qa.config.json`.
+3. **Keep secrets out of git:**
+   - Add `.env.e2e` and `.auth/storageState.json` to your project's `.gitignore`. Agents are instructed never to print or commit passwords or `.env*` files.
+
+### How E2E runs, self-healing & login refresh work
+
+- **Playwright runner (`pw.mjs`):** Creates a temporary config next to your `playwright.config.ts` that forces `video: 'on'` across top-level `use` and every `projects[].use` entry (with `1.5x` timeout for video overhead), runs `specDir`, writes `pw/results.json` + `pw/run.log`, and always deletes the temporary config afterward.
+- **Self-healing (`qa-cases`):** If any new spec fails, `qa-cases` inspects the failure snapshot once to separate a **spec bug** (fixed once and re-run) from an **app bug** (left failing for the report). Existing specs and app code are never modified.
+- **Auth reuse (`film.mjs` & `load.mjs`):** `film.mjs` triggers Playwright `globalSetup` to refresh `.auth/storageState.json` before filming each manual test case, and `load.mjs` reads `localStorage.token` from `storageState.json` into k6's `QA_TOKEN` environment variable.
+
+---
 
 ## Video Recording
 
-Every full `/qa` run automatically records and embeds videos in the HTML report:
+Every full `/qa` run records and embeds videos directly in the HTML report:
 
-- **Automated Playwright E2E videos:** `pw.mjs` generates a temporary Playwright config that forces `video: 'on'` (default `1280x720`) across both top-level `use` and all `projects[].use` entries, attaching `.webm` recordings to the **Tests** and **Cases** tabs.
-- **Manual walkthrough videos:** `qa-film` + `film.mjs` drive `agent-browser` step by step to record captioned `720p` `.mp4` walkthroughs for manual test cases, embedded in the **Manually tested** and **Cases** tabs. If `ffprobe`/`ffmpeg` are missing, non-empty `.mp4` recordings are still attached unscaled and a notice is shown in the report.
-- **Custom resolution:** Set `"film": { "width": 1920, "height": 1080 }` in `qa.config.json` to override the `1280x720` default.
+- **Automated Playwright E2E videos:** `pw.mjs` forces `video: 'on'` (default `1280x720`) across all Playwright projects and attaches `.webm` recordings to the **Tests** and **Cases** tabs.
+- **Manual walkthrough videos:** `qa-film` + `film.mjs` drive `agent-browser` step by step to record captioned `720p` `.mp4` walkthroughs for manual cases, attached to the **Manually tested** and **Cases** tabs. If `ffprobe` or `ffmpeg` is missing, non-empty `.mp4` files are still attached unscaled and a notice appears in the report.
+- **Custom resolution:** Add `"film": { "width": 1920, "height": 1080 }` to `qa.config.json` to override the `1280x720` default.
+
+---
 
 ## Requirements & Platform Support
 
-- **Platform:** **Linux, macOS, and Windows 11** (zero `bash`/`tar` dependencies).
+- **Operating systems:** **Linux, macOS, and Windows 11** (zero `bash`/`tar` dependencies).
   - *macOS / Windows Docker Desktop:* local k6 load tests automatically map `127.0.0.1` / `localhost` to `host.docker.internal`.
-  - *macOS / Windows Karma:* update `CHROME_BIN` in your `qa.config.json` to your local Chrome path (e.g., `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` on macOS, or `C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe` on Windows).
-- **Core:** Claude Code, Cursor, or Antigravity; Node.js 24+; `git`.
+  - *macOS / Windows Karma:* set `CHROME_BIN` in `qa.config.json` to your local Chrome path (e.g. `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` on macOS, or `C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe` on Windows).
+- **Core:** Claude Code, Cursor, or Antigravity; **Node.js 24+**; **`git`**.
 - **Video recording prerequisites** (auto-installable via `node scripts/setup-prereqs.mjs --install`):
   - **All platforms (`agent-browser`):**
     ```bash
@@ -72,25 +173,25 @@ Every full `/qa` run automatically records and embeds videos in the HTML report:
     ```bash
     sudo apt-get install -y ffmpeg   # Debian / Ubuntu (or dnf install -y ffmpeg / pacman -S ffmpeg)
     ```
-  - Restart your IDE/terminal after installing so `PATH` picks up `ffmpeg`, `ffprobe`, and `agent-browser`.
 - **Optional (enabled per step):**
   - `graphify` on `PATH` — code graph queries (`qa-scout`) and method-level chunking (`chunks.mjs`)
   - Docker — `semgrep/semgrep` (SAST) and `grafana/k6` (load tests)
   - `ruff` and `bandit` on `PATH` — Python lint & security checks
-  - Your project's Playwright setup (`e2e/` + `.env.e2e` + `.auth/storageState.json`) — e2e runs & healing (records `.webm` videos automatically via `pw.mjs`)
-  - `ffmpeg`, `ffprobe`, and `agent-browser` on `PATH` — captioned 720p `.mp4` walkthrough videos for manual cases
   - Python `coverage` (backend coverage) and `openpyxl` (`--cases *.xlsx`)
-  - External `review-council` skill — required only when passing `--council`
+  - External `review-council` skill — required only with `--council`
   - Google Drive MCP connector — required only when passing a Google Sheet URL to `--cases`
 
-## Current Stack Support
+---
 
-- **Static checks** (`checks` in `qa.config.json`) can run any tool that prints JSON (eslint, ruff, bandit, semgrep), JUnit XML, or exit codes.
-- **Built-in unit-test proof/fill & coverage** currently target **Angular/Karma** (`*.qa.spec.ts`, lcov) and **Django/Python** (`test_qa_*.py`, `coverage` → lcov).
-- **Feature mapping & chunking** currently classify `.ts`, `.html`, and `.py` files.
-- **Load test auth** reads a Bearer token from `localStorage.token` in Playwright's `storageState.json` and passes it to k6 via `QA_TOKEN` in the container environment (never written to `script.js`).
+## Flags & Examples
 
-## Flags
+```text
+/qa checkout                                    # Full run (map, checks, unit, E2E + videos, load, review, report)
+/qa checkout --only tests,manual                # Run only Playwright E2E + manual walkthrough videos
+/qa checkout --cases ./my-cases.csv             # Merge your own test cases (.md, .csv, .txt, .xlsx, Google Sheet, or paste)
+/qa checkout --target stage                     # Load test staging after confirming the printed plan
+/qa checkout --mutation --council               # Include sampled mutation testing and multi-reviewer council
+```
 
 | Flag | Meaning |
 |---|---|
@@ -102,25 +203,27 @@ Every full `/qa` run automatically records and embeds videos in the HTML report:
 | `--mutation` | Run sampled mutation testing (8 one-operator changes on covered lines, in a temp copy of each repo). About 1–2 min per mutant. |
 | `--council` | Run the external `review-council` skill over the whole feature after unit proof and add a Council review tab to the report. |
 
-## Unit testing
+---
+
+## Current Stack Support
+
+- **Static checks** (`checks` in `qa.config.json`) can run any tool that prints JSON (eslint, ruff, bandit, semgrep), JUnit XML, or exit codes.
+- **Built-in unit-test proof/fill & coverage** target **Angular/Karma** (`*.qa.spec.ts`, lcov) and **Django/Python** (`test_qa_*.py`, `coverage` → lcov).
+- **Feature mapping & chunking** classify `.ts`, `.html`, and `.py` files.
+- **Load test auth** reads a Bearer token from `localStorage.token` in Playwright's `storageState.json` and passes it to k6 via `QA_TOKEN` in the container environment (never written to `script.js`).
+
+## Unit Testing
 
 - **Coverage**: feature unit tests run with coverage enabled (Karma istanbul, Python `coverage`). The Tests page lists line coverage per feature file, lowest first, and flags files no test loads.
 - **Proof**: for up to 5 high/medium review findings, `qa-unit` writes one minimal test asserting the correct behaviour. A script runs it: a failing test marks the finding **confirmed by test**; a passing one marks it **not reproduced**.
-- **New tests**: for up to 3 feature files under 50% coverage, `qa-unit` writes tests (`*.qa.spec.ts` with Karma entry + tsconfig, or `test_qa_*.py`). They are left uncommitted.
+- **New tests**: for up to 3 feature files under 50% coverage, `qa-unit` writes tests (`*.qa.spec.ts` with Karma entry + tsconfig, or `test_qa_*.py`), left uncommitted.
 - **Trend**: each run appends a line to `projects/<project>/knowledge/<feature>.trend.jsonl`, and the Summary page shows what changed since the last run.
 - **Mutation** (`--mutation`): shows the mutation score and every mutant that survived (marking an assertion gap).
 
-## Output
+## Output & Memory
 
-`runs/<project>/<feature>/<YYYYMMDD-HHMM>/index.html` (gitignored) with 8 static pages:
-**Summary**, **Cases**, **Tests**, **Quality**, **Performance**, **Issues**, **Council review**, **Manually tested**.
-Open directly from disk; works offline and in dark mode.
-
-New e2e specs, catalog lines, and `*.qa.spec.ts` / `test_qa_*.py` unit tests are written into the target project and left **uncommitted** for you to review with `git diff`. The agent never commits and never edits app code.
-
-## What it remembers
-
-`projects/<project>/knowledge/<feature>.md`, `<feature>.map.json`, and `<feature>.trend.jsonl`: where the feature lives, flaky specs, confirmed bugs, and run metrics. When no mapped file has a new commit, the next run reuses the map and skips `qa-scout` (cheaper).
+- **Report:** `runs/<project>/<feature>/<YYYYMMDD-HHMM>/index.html` (gitignored) with 8 static pages: **Summary**, **Cases**, **Tests**, **Quality**, **Performance**, **Issues**, **Council review**, and **Manually tested**.
+- **Memory:** `projects/<project>/knowledge/<feature>.md`, `<feature>.map.json`, and `<feature>.trend.jsonl` store where the feature lives, flaky specs, confirmed bugs, and run metrics. When no mapped file has a new commit, the next run reuses the map and skips `qa-scout`.
 
 ## Cost
 
@@ -134,17 +237,11 @@ New e2e specs, catalog lines, and `*.qa.spec.ts` / `test_qa_*.py` unit tests are
 | Plain-language rewrite of findings | `qa-plain` on Sonnet |
 | Walkthrough videos of manual cases | `qa-film` on Sonnet, driving `agent-browser`; 720p mp4 with step captions |
 
-The review covers the whole feature every run. Its token estimate is printed before it starts, with exact tokens per model read from Claude Code's own transcripts.
-
 Tips:
 - Disable MCP connectors you don't need during QA runs; their tool definitions cost tokens on every call.
 - If using Headroom proxy (`headroom proxy --port 8787`), set `export HEADROOM_BEACON=off` in `~/.bashrc` to disable anonymous telemetry.
 
-## Adding a project
-
-Create `projects/<name>/qa.config.json` by copying `projects/example/qa.config.json`: set `root`, `repos`, `app` URLs and `startCommands`, `e2e` folder/CLI/env files, `checks`, `unit` / `mutation` / `coverage` runners, `load` limits for `local` and `stage`, and `features` with aliases, `catalog`, and `specDir`.
-
-## Standalone skills
+## Standalone Skills
 
 - **[`qa-report`](packages/qa-report/SKILL.md)** — Zero-dependency plain-language code & domain-rule reviewer maintained here as the single source of truth for direct install or marketplace packaging. Build the `.zip` with `node scripts/pack-skill.mjs qa-report`.
 
