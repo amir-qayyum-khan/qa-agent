@@ -279,7 +279,7 @@ Tips:
 
 ## Standalone Skills
 
-- **[`qa-report`](packages/qa-report/SKILL.md)** — Zero-dependency plain-language code & domain-rule reviewer maintained here as the single source of truth for direct install or marketplace packaging. Build the `.zip` with `node scripts/pack-skill.mjs qa-report`.
+- **[`qa-report`](packages/qa-report/SKILL.md)** ([Install on Agensi](https://www.agensi.io/skills/qa-report-plain-language-code-review)) — Zero-dependency plain-language code & domain-rule reviewer maintained here as the single source of truth for direct install or marketplace packaging. Build the `.zip` with `node scripts/pack-skill.mjs qa-report`.
 
 ## Develop
 
