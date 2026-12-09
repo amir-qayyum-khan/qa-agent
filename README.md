@@ -227,15 +227,19 @@ Every full `/qa` run records and embeds videos directly in the HTML report:
 
 ## Cost
 
-| Step | Who |
-|---|---|
-| Map | `qa-scout` on Haiku |
-| Lint, security, unit tests, load, chunking, report | scripts, no model tokens |
-| Test cases, specs, spec healing | `qa-cases` on Sonnet |
-| Unit tests (proof, new tests) | `qa-unit` on Sonnet; scripts run them |
-| Code review | `qa-review` on Opus, one chunk (≤ 20k tokens) at a time |
-| Plain-language rewrite of findings | `qa-plain` on Sonnet |
-| Walkthrough videos of manual cases | `qa-film` on Sonnet, driving `agent-browser`; 720p mp4 with step captions |
+| Step | Who | Claude Code | Cursor | Antigravity |
+|---|---|---|---|---|
+| Map | `qa-scout` | Haiku | `haiku` (or active model) | `flash_lite` |
+| Lint, security, unit runs, Playwright, load, chunking, report | scripts | 0 model tokens | 0 model tokens | 0 model tokens |
+| Test cases, specs, spec healing | `qa-cases` | Sonnet | `sonnet` (or active model) | `flash` |
+| Unit tests (proof, new tests) | `qa-unit` | Sonnet | `sonnet` (or active model) | `flash` |
+| Code review (≤ 20k tokens/chunk) | `qa-review` | Opus | `opus` (or active model) | `pro` (or `inherit`) |
+| Plain-language rewrite | `qa-plain` | Sonnet | `sonnet` (or active model) | `flash` |
+| Manual walkthrough videos (720p `.mp4`) | `qa-film` | Sonnet | `sonnet` (or active model) | `flash` |
+
+**Token tracking (`cost.mjs`):**
+- **Claude Code:** Reads `~/.claude/projects/*.jsonl` and prints exact tokens per model in the chat summary (never embedded in the HTML report).
+- **Cursor & Antigravity:** Outputs `0 tokens` (does not fail); check actual usage in Cursor's or Antigravity's built-in usage panel.
 
 Tips:
 - Disable MCP connectors you don't need during QA runs; their tool definitions cost tokens on every call.

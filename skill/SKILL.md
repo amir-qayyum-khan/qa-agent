@@ -26,6 +26,7 @@ Script root `$Q` depends on your host (all point to the same `skill/bin` folder)
 ## Subagent dispatch (Claude Code, Cursor, Antigravity)
 - **Claude Code / Cursor:** dispatch the named subagent (`qa-scout`, `qa-cases`, `qa-film`, `qa-review`, `qa-plain`, `qa-unit`).
 - **Antigravity** (or any host without pre-registered agent names): read `<qaRoot>/agents/<name>.md` and pass its full instructions to a general subagent along with `qaRoot` and the step inputs.
+  - Antigravity model tier mapping: `qa-scout` → `flash_lite`, `qa-cases`/`qa-unit`/`qa-plain`/`qa-film` → `flash`, `qa-review` → `pro` (or `inherit`).
 
 ## `--only`
 Default is everything. With `--only`, run step 1–3 and 7–9 always, plus: `quality` → step 4 checks; `tests` → step 4 cases + step 5 Playwright; `load` → step 5 load; `manual` → step 4 cases + step 5 Film; `review` → step 6.
