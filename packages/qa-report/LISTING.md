@@ -47,19 +47,19 @@ Most AI code reviews dump walls of jargon like *"unconditional assignment in syn
 > - **Fix:** Take this path only when `!items.some(isLineItem)`, or keep a placeholder like `(0)` when clearing and insert new items there.
 
 #### Want Full End-to-End Automated QA?
-**QA Report** is extracted from **qa-agent** (`amir-qayyum-khan/qa-agent`, MIT open source)—an automated feature QA suite that also maps features, runs lint/SAST/coverage, proves findings with failing unit tests, self-heals Playwright E2E specs, and runs k6 load tests.
+**QA Report** is extracted from **qa-skill** (`amir-qayyum-khan/qa-skill`, MIT open source)—an automated feature QA suite that also maps features, runs lint/SAST/coverage, proves findings with failing unit tests, self-heals Playwright E2E specs, and runs k6 load tests.
 
 ---
 
 ## Reply Draft to Joeri Brons (`joeri.brons@agensi.io`)
 
-> **Subject:** Re: qa-agent on Agensi — shipping `qa-report` first
+> **Subject:** Re: qa-skill on Agensi — shipping `qa-report` first
 
 Hi Joeri,
 
 Thanks for the clear breakdown on packaging, split, and payouts—really helpful.
 
-I've packaged a standalone, zero-dependency free skill from `qa-agent` called **`qa-report`** (our plain-language code & domain-rule reviewer) and am submitting it through `agensi.io/dashboard/submit` now.
+I've packaged a standalone, zero-dependency free skill from `qa-skill` called **`qa-report`** (our plain-language code & domain-rule reviewer) and am submitting it through `agensi.io/dashboard/submit` now.
 
 It's a clean way to test the marketplace flow first, and depending on how it performs, I'll look at packaging the Playwright self-healing or unit-test proof workflows next.
 

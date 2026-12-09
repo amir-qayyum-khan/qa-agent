@@ -4,9 +4,16 @@
 // Prints a few key=value lines for the skill to read.
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { QA_ROOT, loadConfig, resolveProject, writeJson, isMain } from '../lib/util.mjs';
+import { QA_ROOT, loadConfig, resolveProject, runCmd, toPosix, writeJson, isMain } from '../lib/util.mjs';
 import { headroomRemoved } from './cost.mjs';
 import { isMapFresh } from './map.mjs';
+
+async function listUntracked(repoPath) {
+  if (!repoPath || !existsSync(repoPath)) return [];
+  const r = await runCmd(['git', '-C', repoPath, 'ls-files', '--others', '--exclude-standard'], { timeoutMs: 10000 });
+  if (r.code !== 0) return [];
+  return r.stdout.split(/\r?\n/).map((s) => toPosix(s.trim())).filter(Boolean).sort();
+}
 
 /**
  * Find the config key for a feature name or alias.
@@ -64,10 +71,15 @@ export async function startRun(cwd, argv, { runsRoot = join(QA_ROOT, 'runs'), kn
   let runDir = join(runsRoot, project, feature, stamp);
   // Two runs in the same minute get a suffix instead of sharing a folder.
   for (let i = 2; existsSync(runDir); i++) runDir = join(runsRoot, project, feature, `${stamp}-${i}`);
+  const baselineUntracked = {};
+  for (const [name, repo] of Object.entries(cfg.repos ?? {})) {
+    baselineUntracked[name] = await listUntracked(repo.path);
+  }
   mkdirSync(runDir, { recursive: true });
   writeJson(join(runDir, 'run.json'), {
     project, feature, startedAt: now.toISOString(), target: args.target, flags: args.flags, cwd,
     sessionId: process.env.CLAUDE_CODE_SESSION_ID ?? null, headroomStart: await headroomRemoved(),
+    baselineUntracked,
   });
 
   knowledgeDir ??= join(QA_ROOT, 'projects', project, 'knowledge');

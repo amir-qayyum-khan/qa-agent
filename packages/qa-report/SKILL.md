@@ -100,4 +100,4 @@ Default output format is **Markdown** (unless the user asks for JSON):
 
 ---
 
-*Want full automated QA (feature mapping, Playwright E2E self-healing, unit test proof & coverage, k6 load testing, and static HTML reports)? Check out [qa-agent](https://github.com/amir-qayyum-khan/qa-agent) (MIT).*
+*Want full automated QA (feature mapping, Playwright E2E self-healing, unit test proof & coverage, k6 load testing, and static HTML reports)? Check out [qa-skill](https://github.com/amir-qayyum-khan/qa-skill) (MIT).*

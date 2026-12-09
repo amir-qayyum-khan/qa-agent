@@ -34,7 +34,9 @@ Default is everything. With `--only`, run step 1–3 and 7–9 always, plus: `qu
 ## Steps
 
 1. **Start**: `node $Q/start.mjs "$PWD" <all /qa args>` (PowerShell: `node "$Q\start.mjs" "$PWD" ...`).
-   It prints `runDir=`, `configPath=`, `knowledgePath=`, `feature=`, `mapFresh=`, `qaRoot=`. On `start error: Unknown feature …` show the known features and ask which one — never skip `start.mjs` or improvise an untracked run folder.
+   It prints `runDir=`, `configPath=`, `knowledgePath=`, `feature=`, `mapFresh=`, `qaRoot=`.
+   - On `No qa project for ...`, suggest running `/qa-init` (or `node <qaRoot>/scripts/init-project.mjs "$PWD"`).
+   - On `start error: Unknown feature …`, show the known features and ask which one — never skip `start.mjs` or improvise an untracked run folder.
 
 2. **Preflight**: `node $Q/preflight.mjs <runDir>` (one line). If it lists stale graphs, run `graphify <repo path> --update` for each (AST only, no LLM cost). If it reports `missing video tools: ...`, tell the user to run `node <qaRoot>/scripts/setup-prereqs.mjs --install` so walkthrough videos work. If backend or frontend is DOWN, tell the user the start commands (in `<runDir>/preflight.json`) once and carry on; e2e and load will be "Not run".
 
@@ -70,7 +72,7 @@ Default is everything. With `--only`, run step 1–3 and 7–9 always, plus: `qu
 
 7. **Report**: `node $Q/cost.mjs <runDir>`, then `node $Q/trend.mjs <runDir>` (it adds this run to `<knowledge dir>/<feature>.trend.jsonl`), then `node $Q/report.mjs <runDir>`.
 
-8. **Learn**: copy `<runDir>/map.json` to `<knowledge dir>/<feature>.map.json`. Update `<knowledgePath>` (create if missing), keeping it under 60 lines:
+8. **Learn + Record created files**: copy `<runDir>/map.json` to `<knowledge dir>/<feature>.map.json`. Run `node $Q/files.mjs <runDir> record` so `<runDir>/created.json` snapshots every task-generated file for `/qa-files`. Update `<knowledgePath>` (create if missing), keeping it under 60 lines:
    - date, verdict, unit tests passed/total and coverage % (from the trend line), run tokens per model (from the cost line)
    - where the feature lives (one line per main file), endpoints
    - flaky specs and app bugs found (from heal.json outcomes), findings confirmed by a unit test, known false positives (including findings `not-reproduced` by a test)
@@ -82,4 +84,4 @@ Default is everything. With `--only`, run step 1–3 and 7–9 always, plus: `qu
    - top 3 issues (title + file:line) — from `node -e` on findings, high first
    - tokens per model from the cost line
    - unit: proof results (confirmed / not reproduced), new unit tests added, coverage %, mutation score if run
-   - new uncommitted files to review: `git -C <repo> status --short` for each repo (e2e specs, `*.qa.spec.ts` + their `test-qa-*.ts`/`tsconfig.qa-*.spec.json`, `test_qa_*.py`)
+   - new uncommitted files to review: `git -C <repo> status --short` for each repo (e2e specs, `*.qa.spec.ts` + their `test-qa-*.ts`/`tsconfig.qa-*.spec.json`, `test_qa_*.py`), plus mention `/qa-files` to archive, keep, or safely clean up generated files.

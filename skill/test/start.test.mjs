@@ -87,12 +87,14 @@ test('startRun reuses a cached map whose files have no new commits', async () =>
 
   const knowledgeDir = mkdtempSync(join(tmpdir(), 'qa-kn-'));
   writeFileSync(join(knowledgeDir, 'billing.map.json'), JSON.stringify({ files: [{ repo: 'frontend', path: filePath }], heads: { frontend: sha } }));
+  writeFileSync(join(fe, 'src', 'preexisting-untracked.ts'), '// keep me\n');
 
   process.env.QA_PROJECTS_DIR = projectsDir;
   try {
     const r = await startRun(fe, ['billing'], { runsRoot: mkdtempSync(join(tmpdir(), 'qa-runs-')), knowledgeDir });
     assert.equal(r.mapFresh, true);
     assert.deepEqual(readJson(join(r.runDir, 'map.json')).heads, { frontend: sha });
+    assert.deepEqual(readJson(join(r.runDir, 'run.json')).baselineUntracked, { frontend: ['src/preexisting-untracked.ts'] });
   } finally {
     delete process.env.QA_PROJECTS_DIR;
   }

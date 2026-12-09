@@ -8,8 +8,12 @@ import { installQa, SUPPORTED_CLIENTS } from '../../install.mjs';
 function makeFixtureRepo() {
   const repo = mkdtempSync(join(tmpdir(), 'qa-inst-repo-'));
   mkdirSync(join(repo, 'skill'), { recursive: true });
+  mkdirSync(join(repo, 'skills', 'qa-init'), { recursive: true });
+  mkdirSync(join(repo, 'skills', 'qa-files'), { recursive: true });
   mkdirSync(join(repo, 'agents'), { recursive: true });
   writeFileSync(join(repo, 'skill', 'SKILL.md'), '# qa\n');
+  writeFileSync(join(repo, 'skills', 'qa-init', 'SKILL.md'), '# qa-init\n');
+  writeFileSync(join(repo, 'skills', 'qa-files', 'SKILL.md'), '# qa-files\n');
   writeFileSync(join(repo, 'agents', 'qa-review.md'), '# review\n');
   writeFileSync(join(repo, 'agents', 'qa-plain.md'), '# plain\n');
   writeFileSync(join(repo, 'agents', 'other.md'), '# ignore\n');
@@ -68,10 +72,16 @@ test('installQa installs into Claude, Cursor, and Antigravity by default', () =>
 
   assert.deepEqual(res.results.map((r) => r.client), ['claude', 'cursor', 'antigravity']);
   assert.equal(readlinkSync(join(home, '.claude', 'skills', 'qa')), join(repo, 'skill'));
+  assert.equal(readlinkSync(join(home, '.claude', 'skills', 'qa-init')), join(repo, 'skills', 'qa-init'));
+  assert.equal(readlinkSync(join(home, '.claude', 'skills', 'qa-files')), join(repo, 'skills', 'qa-files'));
   assert.equal(readlinkSync(join(home, '.claude', 'agents', 'qa-review.md')), join(repo, 'agents', 'qa-review.md'));
   assert.equal(readlinkSync(join(home, '.cursor', 'skills', 'qa')), join(repo, 'skill'));
+  assert.equal(readlinkSync(join(home, '.cursor', 'skills', 'qa-init')), join(repo, 'skills', 'qa-init'));
+  assert.equal(readlinkSync(join(home, '.cursor', 'skills', 'qa-files')), join(repo, 'skills', 'qa-files'));
   assert.equal(readlinkSync(join(home, '.cursor', 'agents', 'qa-review.md')), join(repo, 'agents', 'qa-review.md'));
   assert.equal(readlinkSync(join(home, '.gemini', 'config', 'skills', 'qa')), join(repo, 'skill'));
+  assert.equal(readlinkSync(join(home, '.gemini', 'config', 'skills', 'qa-init')), join(repo, 'skills', 'qa-init'));
+  assert.equal(readlinkSync(join(home, '.gemini', 'config', 'skills', 'qa-files')), join(repo, 'skills', 'qa-files'));
 });
 
 test('installQa supports selecting specific clients and rejects unknown ones', () => {

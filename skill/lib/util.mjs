@@ -1,10 +1,10 @@
-// Shared helpers for every qa-agent script. Node built-ins only.
+// Shared helpers for every qa-skill script. Node built-ins only.
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** Absolute path of the qa-agent repo root. */
+/** Absolute path of the qa-skill repo root. */
 export const QA_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const REQUIRED = ['name', 'root', 'rulesFiles', 'repos', 'app', 'e2e', 'checks', 'load', 'features'];

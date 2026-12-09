@@ -2,7 +2,7 @@
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = dirname(fileURLToPath(import.meta.url));
 
@@ -44,6 +44,13 @@ export function installQa({
 
   const absRepo = resolve(repoRoot);
   const skillSrc = join(absRepo, 'skill');
+  const extraSkillsDir = join(absRepo, 'skills');
+  const extraSkills = existsSync(extraSkillsDir)
+    ? readdirSync(extraSkillsDir, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && existsSync(join(extraSkillsDir, d.name, 'SKILL.md')))
+      .map((d) => ({ name: d.name, src: join(extraSkillsDir, d.name) }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+    : [];
   const srcAgentsDir = join(absRepo, 'agents');
   const agentFiles = existsSync(srcAgentsDir)
     ? readdirSync(srcAgentsDir).filter((f) => /^qa-.*\.md$/.test(f)).sort()
@@ -56,6 +63,14 @@ export function installQa({
     const skillDest = join(skillsDir, 'qa');
     removeExisting(skillDest);
     linkFile(skillSrc, skillDest, platform === 'win32' ? 'junction' : undefined);
+
+    const linkedSkills = [{ name: 'qa', dest: skillDest, src: skillSrc }];
+    for (const s of extraSkills) {
+      const dest = join(skillsDir, s.name);
+      removeExisting(dest);
+      linkFile(s.src, dest, platform === 'win32' ? 'junction' : undefined);
+      linkedSkills.push({ name: s.name, dest, src: s.src });
+    }
 
     const linkedAgents = [];
     const copiedAgents = [];
@@ -80,7 +95,7 @@ export function installQa({
         }
       }
     }
-    results.push({ client, skillDest, agentsDir, linkedAgents, copiedAgents });
+    results.push({ client, skillDest, linkedSkills, agentsDir, linkedAgents, copiedAgents });
   }
 
   const primary = results.find((r) => r.client === 'claude') ?? results[0] ?? {
@@ -97,19 +112,30 @@ export function installQa({
   };
 }
 
-function parseClientsArg(argv) {
+function parseCliArgs(argv) {
+  let clients = SUPPORTED_CLIENTS;
+  let projectDir = null;
+  let projectName;
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--clients' && argv[i + 1]) return argv[i + 1].split(',').map((s) => s.trim()).filter(Boolean);
-    if (argv[i].startsWith('--clients=')) return argv[i].slice('--clients='.length).split(',').map((s) => s.trim()).filter(Boolean);
+    const a = argv[i];
+    if (a === '--clients' && argv[i + 1]) clients = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
+    else if (a.startsWith('--clients=')) clients = a.slice('--clients='.length).split(',').map((s) => s.trim()).filter(Boolean);
+    else if (a === '--project' && argv[i + 1]) projectDir = argv[++i];
+    else if (a.startsWith('--project=')) projectDir = a.slice('--project='.length);
+    else if (a === '--name' && argv[i + 1]) projectName = argv[++i];
+    else if (a.startsWith('--name=')) projectName = a.slice('--name='.length);
   }
-  return SUPPORTED_CLIENTS;
+  return { clients, projectDir, projectName };
 }
 
 if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
-  const res = installQa({ clients: parseClientsArg(process.argv.slice(2)) });
+  const cli = parseCliArgs(process.argv.slice(2));
+  const res = installQa({ clients: cli.clients });
   let anyCopied = false;
   for (const r of res.results) {
-    console.log(`[${r.client}] linked ${r.skillDest} -> ${res.skillSrc}`);
+    for (const s of r.linkedSkills) {
+      console.log(`[${r.client}] linked ${s.dest} -> ${s.src}`);
+    }
     for (const name of r.linkedAgents) {
       console.log(`[${r.client}] linked ${join(r.agentsDir, name)} -> ${join(res.srcAgentsDir, name)}`);
     }
@@ -120,5 +146,12 @@ if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpath
   }
   if (anyCopied) {
     console.log('note: Windows file symlinks require Developer Mode or Admin; re-run `node install.mjs` after pulling updates to refresh copied agent files.');
+  }
+  if (cli.projectDir) {
+    const { initProject } = await import('./scripts/init-project.mjs');
+    const proj = initProject({ projectDir: cli.projectDir, projectName: cli.projectName });
+    console.log(`\n[project] initialized "${proj.projectName}" (${proj.projectDir}):`);
+    for (const p of proj.created) console.log(`  + created: ${p}`);
+    for (const p of proj.skipped) console.log(`  = kept:    ${p}`);
   }
 }
